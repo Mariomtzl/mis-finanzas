@@ -19,9 +19,9 @@ App web instalable (PWA) para iPhone que lleva tus ingresos, gastos, cuentas y d
 
 ## Cómo usarla en el iPhone
 
-1. Publica la carpeta en un hosting estático con HTTPS (por ejemplo, GitHub Pages o Netlify) y abre la dirección en **Safari**.
+1. Abre **https://mariomtzl.github.io/mis-finanzas/** en **Safari**. Está publicada con GitHub Pages desde el repo `Mariomtzl/mis-finanzas`.
 2. Toca **Compartir › Agregar a pantalla de inicio**. Se abre como app y funciona sin internet.
-3. Atajo para registrar rápido: en la app Atajos crea "Abrir URL" con `TU-DIRECCIÓN/index.html?nuevo=gasto` y asígnalo al botón de acción o a la pantalla de inicio.
+3. Atajo para registrar rápido: en la app Atajos crea "Abrir URL" con `https://mariomtzl.github.io/mis-finanzas/index.html?nuevo=gasto` y asígnalo al botón de acción o a la pantalla de inicio.
 
 ## Respaldo
 
