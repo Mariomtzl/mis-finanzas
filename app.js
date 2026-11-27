@@ -520,14 +520,85 @@ function parseMonto(v) {
   if (/,\d{1,2}$/.test(s) && (s.includes('.') || !/,\d{3}/.test(s))) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/,/g, '');
   const n = parseFloat(s) || 0; return neg ? -n : n;
 }
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', PDFW = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+async function lineasPDF(buf, password) {
+  await script(PDFJS); pdfjsLib.GlobalWorkerOptions.workerSrc = PDFW;
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)), password: password || undefined }).promise;
+  const L = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const tc = await (await doc.getPage(n)).getTextContent(), rows = [];
+    for (const i of tc.items) {
+      if (!i.str || !i.str.trim()) continue;
+      const it = { s: i.str.replace(/\s+/g, ' ').trim(), x: i.transform[4], y: i.transform[5], w: i.width || 0 };
+      const r = rows.find(r => Math.abs(r.y - it.y) <= 3); if (r) r.it.push(it); else rows.push({ y: it.y, it: [it] });
+    }
+    rows.sort((a, b) => b.y - a.y).forEach(r => L.push(r.it.sort((a, b) => a.x - b.x)));
+  }
+  return L;
+}
+const MESES_RE = 'ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic|jan|apr|aug|dec';
+const RE_FECHA = new RegExp(`^(\\d{1,2})(?:[\\/\\-.]\\s?|\\s)(\\d{1,2}|(?:${MESES_RE})[a-z]*\\.?)(?:[\\/\\-.]\\s?(\\d{4}|\\d{2})(?!\\d)|\\s(\\d{4})(?![\\d.,]))?`);
+const RE_MONTO = /\(?[-+]?\s?\$?\s?\d{1,3}(?:,\d{3})*\.\d{2}\)?(?:\s?(?:cr|-)(?![a-z]))?/gi;
+const RE_IGNORAR = /saldo (anterior|inicial|final|promedio|al corte)|^total|total de|pago minimo|pago para no generar|limite de credito|fecha limite|resumen|subtotal|comisiones cobradas|intereses cobrados|iva de/;
+function filasDePDF(L) {
+  const txt = L.map(l => l.map(i => i.s).join(' ')), todo = txt.join('\n');
+  const anios = (todo.match(/\b20\d{2}\b/g) || []).reduce((m, y) => (m[y] = (m[y] || 0) + 1, m), {});
+  const anioDoc = +(Object.entries(anios).sort((a, b) => b[1] - a[1])[0] || [new Date().getFullYear()])[0];
+  const lim = F.addD(F.HOY(), 31);
+  let cols = null; const out = []; let ult = null, cont = 0;
+  const mesN = m => /\d/.test(m) ? +m : MN[F.norm(m).slice(0, 3)];
+  L.forEach((items, k) => {
+    const n = F.norm(txt[k]);
+    const kw = { C: /cargo|retiro|debito|egreso/, A: /abono|deposito|credito|ingreso/, S: /saldo/ };
+    const hits = Object.keys(kw).filter(c => kw[c].test(n));
+    if (!RE_FECHA.test(n) && !n.match(RE_MONTO) && (hits.length >= 2 || (/fecha/.test(n) && hits.length))) {
+      cols = [];
+      for (const it of items) { const s = F.norm(it.s); for (const c of Object.keys(kw)) if (kw[c].test(s)) cols.push({ c, x: it.x + it.w / 2 }); }
+      if (!cols.length) cols = null; ult = null; return;
+    }
+    const m = n.match(RE_FECHA);
+    if (!m) {
+      if (ult && cont < 2 && !RE_IGNORAR.test(n) && !n.match(RE_MONTO) && n.length < 80) { ult.desc += ' ' + txt[k].trim(); cont++; }
+      else ult = null;
+      return;
+    }
+    const mes = mesN(m[2]), dia = +m[1]; if (!mes || mes > 12 || dia < 1 || dia > 31) { ult = null; return; }
+    const ya = m[3] || m[4]; let y = ya ? (ya.length === 2 ? 2000 + +ya : +ya) : anioDoc, fecha = `${y}-${F.pad(mes)}-${F.pad(dia)}`;
+    if (!ya && fecha > lim) fecha = `${y - 1}-${F.pad(mes)}-${F.pad(dia)}`;
+    if (RE_IGNORAR.test(n)) { ult = null; return; }
+    // Montos con su posición horizontal
+    const montos = []; let quitar = [];
+    items.forEach(it => { let r; RE_MONTO.lastIndex = 0; while ((r = RE_MONTO.exec(it.s))) { const centro = it.x + it.w * ((r.index + r[0].length / 2) / Math.max(1, it.s.length)); const raw = r[0], neg = /^\(|-|cr/i.test(raw.replace(/^\s+/, '')) && !/^\+/.test(raw.trim()); montos.push({ v: parseMonto(raw.replace(/cr|-|\(|\)|\+/gi, '')), neg, x: centro }); quitar.push(raw); } });
+    if (!montos.length) { ult = null; return; }
+    let desc = txt[k].replace(/^\s*\d{1,2}(?:[\/\-.]\s?|\s)(?:\d{1,2}|[a-záéíóú]{3,}\.?)(?:[\/\-.]\s?\d{2,4}|\s\d{4}(?![\d.,]))?\s*/i, '');
+    desc = desc.replace(/^\d{1,2}(?:[\/\-.]\s?|\s)(?:\d{1,2}|[a-záéíóú]{3,}\.?)(?:[\/\-.]\s?\d{2,4})?\s+/i, '');
+    for (const q of quitar) desc = desc.replace(q, ' ');
+    desc = desc.replace(/\s+/g, ' ').trim();
+    let cargo = 0, abono = 0;
+    if (cols) {
+      for (const mo of montos) { const c = cols.reduce((b, x) => Math.abs(x.x - mo.x) < Math.abs(b.x - mo.x) ? x : b); if (c.c === 'C' && !cargo) cargo = mo.v; else if (c.c === 'A' && !abono) abono = mo.v; }
+      if (!cargo && !abono) { const mo = montos[0]; if (mo.neg) abono = mo.v; else cargo = mo.v; }
+    } else {
+      const mo = montos[0];
+      if (mo.neg || /\b(deposito|abono|su pago|pago recibido|spei recibido|transferencia recibida|nomina|devolucion|bonificacion)\b/.test(F.norm(desc))) abono = mo.v; else cargo = mo.v;
+    }
+    if (!cargo && !abono) { ult = null; return; }
+    ult = { fecha, desc, cargo, abono }; cont = 0; out.push(ult);
+  });
+  return [['Fecha', 'Descripción', 'Cargo', 'Abono'], ...out.map(r => [r.fecha, r.desc, r.cargo ? r.cargo.toFixed(2) : '', r.abono ? r.abono.toFixed(2) : ''])];
+}
 function importar() {
   IMP = null;
-  const s = abrir(`<h2>Importar estado de cuenta</h2><p class="small mute">Descarga de la app o web de tu banco los movimientos en CSV o Excel y súbelos aquí. Nada sale de tu teléfono.</p><input type="file" id="impFile" accept=".csv,.txt,.xlsx,.xls,text/csv"><div id="impPaso"></div>`);
-  $('#impFile', s).onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
+  const s = abrir(`<h2>Importar estado de cuenta</h2><p class="small mute">Sube el PDF, CSV o Excel de tu banco. Revisas la vista previa antes de guardar. Nada sale de tu teléfono.</p><input type="file" id="impFile" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/pdf"><div id="impPaso"></div>`);
+  const procesar = async (f, pwd) => {
+    const paso = $('#impPaso'); paso.innerHTML = '<p class="small mute">Leyendo archivo…</p>';
     try {
       let rows;
-      if (/\.xlsx?$/i.test(f.name)) { await script('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
+      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+        const L = await lineasPDF(await f.arrayBuffer(), pwd);
+        if (!L.length) throw new Error('sintexto');
+        rows = filasDePDF(L); if (rows.length < 2) throw new Error('sinmov');
+      } else if (/\.xlsx?$/i.test(f.name)) { await script('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
       else rows = parseCSV(await f.text());
       rows = rows.map(r => r.map(c => typeof c === 'string' ? c.trim() : c));
       let h = rows.slice(0, 20).findIndex(r => r.some(c => /fecha|date/i.test(String(c)))); if (h < 0) h = 0;
@@ -536,8 +607,17 @@ function importar() {
       IMP = { head, data: rows.slice(h + 1).filter(r => r.some(c => String(c).trim())), cF: find(/fecha|date/), cD: find(/descrip|concepto|detalle|movimiento|referencia|establec/), cM: find(/^monto|importe|cantidad|amount/), cC: find(/cargo|retiro|debito|egreso/), cA: find(/abono|deposito|credito|ingreso/), cuenta: cr.id || '', posGasto: cr.tipo === 'credito' };
       if (IMP.cC >= 0 || IMP.cA >= 0) IMP.cM = IMP.cM >= 0 && IMP.cC < 0 ? IMP.cM : -1;
       pintarImp();
-    } catch (err) { $('#impPaso').innerHTML = `<p class="neg small">No pude leer el archivo${/red/.test(err.message) ? ' (para Excel se necesita internet la primera vez)' : ''}. Prueba exportarlo como CSV.</p>`; }
+    } catch (err) {
+      if (err && err.name === 'PasswordException') {
+        paso.innerHTML = `<form id="pdfPwd" class="card"><label class="f" for="pwdIn">${err.code === 2 ? 'Contraseña incorrecta. Intenta otra vez' : 'Este PDF tiene contraseña'}</label><input type="text" id="pwdIn" autocomplete="off" autocapitalize="off" placeholder="Contraseña del PDF" required><p class="xs mute">Suele ser tu RFC, fecha de nacimiento o parte de tu número de cliente. No se guarda.</p><button class="btn pri full">Abrir PDF</button></form>`;
+        $('#pdfPwd').onsubmit = ev => { ev.preventDefault(); procesar(f, $('#pwdIn').value); };
+        return;
+      }
+      const msg = { sintexto: 'Este PDF parece un escaneo o foto, sin texto que leer. Descarga del banco el PDF digital o el CSV.', sinmov: 'No encontré movimientos en este PDF. Prueba con el CSV o Excel de tu banco. Si me compartes un ejemplo con los datos tapados, ajusto el lector.', red: 'Se necesita internet la primera vez para leer PDF o Excel.' }[err && err.message] || 'No pude leer el archivo. Prueba exportarlo como CSV.';
+      paso.innerHTML = `<p class="neg small">${msg}</p>`;
+    }
   };
+  $('#impFile', s).onchange = e => { const f = e.target.files[0]; if (f) procesar(f); };
 }
 function filasImp() {
   const I = IMP, S = F.S, ac = F.cta(I.cuenta), keys = new Set(S.mov.map(t => t.imp || `${t.fecha}|${Math.round(t.monto * 100)}|${F.norm(t.nota).slice(0, 24)}`)), out = [];
