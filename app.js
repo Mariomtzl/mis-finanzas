@@ -587,62 +587,78 @@ function filasDePDF(L) {
   });
   return [['Fecha', 'Descripción', 'Cargo', 'Abono'], ...out.map(r => [r.fecha, r.desc, r.cargo ? r.cargo.toFixed(2) : '', r.abono ? r.abono.toFixed(2) : ''])];
 }
+function pedirPwd(nombre, mala) {
+  return new Promise(ok => {
+    $('#impPaso').innerHTML = `<form id="pdfPwd" class="card"><label class="f" for="pwdIn">${mala ? 'Contraseña incorrecta para' : 'Contraseña de'} <b>${esc(nombre)}</b></label><input type="text" id="pwdIn" autocomplete="off" autocapitalize="off" placeholder="Contraseña del PDF" required><p class="xs mute">Suele ser tu RFC, fecha de nacimiento o parte de tu número de cliente. No se guarda.</p><div class="btns"><button class="btn pri">Abrir PDF</button><button type="button" class="btn" id="pwdSkip">Saltar este archivo</button></div></form>`;
+    $('#pdfPwd').onsubmit = ev => { ev.preventDefault(); ok($('#pwdIn').value); };
+    $('#pwdSkip').onclick = () => ok(null);
+  });
+}
+async function leerArchivo(f, cuentaDef) {
+  let rows, credito = false;
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+    const buf = await f.arrayBuffer(); let pwd, L, mala = false;
+    for (;;) {
+      try { L = await lineasPDF(buf, pwd); break; }
+      catch (err) { if (!err || err.name !== 'PasswordException') throw err; pwd = await pedirPwd(f.name, mala || err.code === 2); if (pwd === null) throw new Error('saltado'); mala = true; }
+    }
+    if (!L.length) throw new Error('sintexto');
+    credito = /tarjeta de credito|fecha de corte|pago minimo|pago para no generar/.test(F.norm(L.map(l => l.map(i => i.s).join(' ')).join(' ')));
+    rows = filasDePDF(L); if (rows.length < 2) throw new Error('sinmov');
+  } else if (/\.xlsx?$/i.test(f.name)) { await script('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
+  else rows = parseCSV(await f.text());
+  rows = rows.map(r => r.map(c => typeof c === 'string' ? c.trim() : c));
+  let h = rows.slice(0, 20).findIndex(r => r.some(c => /fecha|date/i.test(String(c)))); if (h < 0) h = 0;
+  const head = rows[h].map(String), find = re => head.findIndex(c => re.test(F.norm(c)));
+  const cc = credito && F.S.cuentas.find(a => a.tipo === 'credito'), cr = cc || F.cta(cuentaDef) || F.S.cuentas[0] || {};
+  const L = { nombre: f.name, head, data: rows.slice(h + 1).filter(r => r.some(c => String(c).trim())), cF: find(/fecha|date/), cD: find(/descrip|concepto|detalle|movimiento|referencia|establec/), cM: find(/^monto|importe|cantidad|amount/), cC: find(/cargo|retiro|debito|egreso/), cA: find(/abono|deposito|credito|ingreso/), cuenta: cr.id || '', posGasto: cr.tipo === 'credito' };
+  if (L.cC >= 0 || L.cA >= 0) L.cM = L.cM >= 0 && L.cC < 0 ? L.cM : -1;
+  return L;
+}
+const MSG_IMP = { sintexto: 'parece un escaneo o foto, sin texto que leer. Pide al banco el PDF digital o el CSV.', sinmov: 'no tiene movimientos que yo reconozca. Prueba con el CSV o Excel del banco.', red: 'necesita internet la primera vez (lector de PDF o Excel).', saltado: 'lo saltaste porque tiene contraseña.' };
 function importar() {
   IMP = null;
-  const s = abrir(`<h2>Importar estado de cuenta</h2><p class="small mute">Sube el PDF, CSV o Excel de tu banco. Revisas la vista previa antes de guardar. Nada sale de tu teléfono.</p><input type="file" id="impFile" accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/pdf"><div id="impPaso"></div>`);
-  const procesar = async (f, pwd) => {
-    const paso = $('#impPaso'); paso.innerHTML = '<p class="small mute">Leyendo archivo…</p>';
-    try {
-      let rows;
-      if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
-        const L = await lineasPDF(await f.arrayBuffer(), pwd);
-        if (!L.length) throw new Error('sintexto');
-        rows = filasDePDF(L); if (rows.length < 2) throw new Error('sinmov');
-      } else if (/\.xlsx?$/i.test(f.name)) { await script('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }); }
-      else rows = parseCSV(await f.text());
-      rows = rows.map(r => r.map(c => typeof c === 'string' ? c.trim() : c));
-      let h = rows.slice(0, 20).findIndex(r => r.some(c => /fecha|date/i.test(String(c)))); if (h < 0) h = 0;
-      const head = rows[h].map(String), find = re => head.findIndex(c => re.test(F.norm(c)));
-      const cr = (F.S.cuentas.find(a => a.id === F.S.ajustes.ultimaCuenta) || F.S.cuentas[0] || {});
-      IMP = { head, data: rows.slice(h + 1).filter(r => r.some(c => String(c).trim())), cF: find(/fecha|date/), cD: find(/descrip|concepto|detalle|movimiento|referencia|establec/), cM: find(/^monto|importe|cantidad|amount/), cC: find(/cargo|retiro|debito|egreso/), cA: find(/abono|deposito|credito|ingreso/), cuenta: cr.id || '', posGasto: cr.tipo === 'credito' };
-      if (IMP.cC >= 0 || IMP.cA >= 0) IMP.cM = IMP.cM >= 0 && IMP.cC < 0 ? IMP.cM : -1;
-      pintarImp();
-    } catch (err) {
-      if (err && err.name === 'PasswordException') {
-        paso.innerHTML = `<form id="pdfPwd" class="card"><label class="f" for="pwdIn">${err.code === 2 ? 'Contraseña incorrecta. Intenta otra vez' : 'Este PDF tiene contraseña'}</label><input type="text" id="pwdIn" autocomplete="off" autocapitalize="off" placeholder="Contraseña del PDF" required><p class="xs mute">Suele ser tu RFC, fecha de nacimiento o parte de tu número de cliente. No se guarda.</p><button class="btn pri full">Abrir PDF</button></form>`;
-        $('#pdfPwd').onsubmit = ev => { ev.preventDefault(); procesar(f, $('#pwdIn').value); };
-        return;
-      }
-      const msg = { sintexto: 'Este PDF parece un escaneo o foto, sin texto que leer. Descarga del banco el PDF digital o el CSV.', sinmov: 'No encontré movimientos en este PDF. Prueba con el CSV o Excel de tu banco. Si me compartes un ejemplo con los datos tapados, ajusto el lector.', red: 'Se necesita internet la primera vez para leer PDF o Excel.' }[err && err.message] || 'No pude leer el archivo. Prueba exportarlo como CSV.';
-      paso.innerHTML = `<p class="neg small">${msg}</p>`;
+  const s = abrir(`<h2>Importar estados de cuenta</h2><p class="small mute">Elige uno o varios archivos PDF, CSV o Excel de tus bancos. Revisas la vista previa antes de guardar. Nada sale de tu teléfono.</p><input type="file" id="impFile" multiple accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/pdf"><div id="impPaso"></div>`);
+  $('#impFile', s).onchange = async e => {
+    const files = [...e.target.files]; if (!files.length) return;
+    const def = (F.cta(F.S.ajustes.ultimaCuenta) || F.S.cuentas[0] || {}).id || '';
+    IMP = { lotes: [], errores: [] };
+    for (const [k, f] of files.entries()) {
+      $('#impPaso').innerHTML = `<p class="small mute">Leyendo ${k + 1} de ${files.length}: ${esc(f.name)}…</p>`;
+      try { IMP.lotes.push(await leerArchivo(f, def)); }
+      catch (err) { IMP.errores.push(`${f.name}: ${MSG_IMP[err && err.message] || 'no pude leerlo; prueba exportarlo como CSV.'}`); }
     }
+    pintarImp();
   };
-  $('#impFile', s).onchange = e => { const f = e.target.files[0]; if (f) procesar(f); };
 }
 function filasImp() {
-  const I = IMP, S = F.S, ac = F.cta(I.cuenta), keys = new Set(S.mov.map(t => t.imp || `${t.fecha}|${Math.round(t.monto * 100)}|${F.norm(t.nota).slice(0, 24)}`)), out = [];
+  const S = F.S, keys = new Set(S.mov.map(t => t.imp || `${t.fecha}|${Math.round(t.monto * 100)}|${F.norm(t.nota).slice(0, 24)}`)), out = [];
   let dup = 0;
-  for (const r of I.data) {
-    const fecha = parseFecha(r[I.cF]); if (!fecha) continue;
-    const desc = String(r[I.cD] ?? '').replace(/\s+/g, ' ').trim();
-    let tipo, monto;
-    if (I.cM >= 0) { const v = parseMonto(r[I.cM]); if (!v) continue; const gasto = I.posGasto ? v > 0 : v < 0; tipo = gasto ? 'gasto' : 'ingreso'; monto = Math.abs(v); }
-    else { const c = Math.abs(parseMonto(r[I.cC])), a = Math.abs(parseMonto(r[I.cA])); if (c) { tipo = 'gasto'; monto = c; } else if (a) { tipo = 'ingreso'; monto = a; } else continue; }
-    const key = `${fecha}|${Math.round(monto * 100)}|${F.norm(desc).slice(0, 24)}`;
-    if (keys.has(key)) { dup++; continue; } keys.add(key);
-    if (ac && ac.tipo !== 'debito' && tipo === 'ingreso') out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: '', destino: ac.id, nota: desc || 'Pago recibido', imp: key });
-    else { const cat = F.categorizar(desc, tipo); out.push({ id: F.uid(), fecha, tipo: cat === 'intereses' && tipo === 'gasto' ? 'interes' : tipo, monto, cat, cuenta: I.cuenta, nota: desc.slice(0, 60), imp: key }); }
+  for (const I of IMP.lotes) {
+    const ac = F.cta(I.cuenta); I.n = 0;
+    for (const r of I.data) {
+      const fecha = parseFecha(r[I.cF]); if (!fecha) continue;
+      const desc = String(r[I.cD] ?? '').replace(/\s+/g, ' ').trim();
+      let tipo, monto;
+      if (I.cM >= 0) { const v = parseMonto(r[I.cM]); if (!v) continue; const gasto = I.posGasto ? v > 0 : v < 0; tipo = gasto ? 'gasto' : 'ingreso'; monto = Math.abs(v); }
+      else { const c = Math.abs(parseMonto(r[I.cC])), a = Math.abs(parseMonto(r[I.cA])); if (c) { tipo = 'gasto'; monto = c; } else if (a) { tipo = 'ingreso'; monto = a; } else continue; }
+      const key = `${fecha}|${Math.round(monto * 100)}|${F.norm(desc).slice(0, 24)}`;
+      if (keys.has(key)) { dup++; continue; } keys.add(key); I.n++;
+      if (ac && ac.tipo !== 'debito' && tipo === 'ingreso') out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: '', destino: ac.id, nota: desc || 'Pago recibido', imp: key });
+      else { const cat = F.categorizar(desc, tipo); out.push({ id: F.uid(), fecha, tipo: cat === 'intereses' && tipo === 'gasto' ? 'interes' : tipo, monto, cat, cuenta: I.cuenta, nota: desc.slice(0, 60), imp: key }); }
+    }
   }
   return { out, dup };
 }
 function pintarImp() {
-  const I = IMP, colOpt = (sel) => opt(-1, '—', sel) + I.head.map((h, i) => opt(i, h || 'Columna ' + (i + 1), sel)).join('');
   const { out, dup } = filasImp();
-  $('#impPaso').innerHTML = `<label class="f" for="iC">Cuenta</label><select id="iC" data-imp="cuenta">${cuentasOpt(I.cuenta)}</select>
-    <div class="grid2"><div><label class="f" for="iF">Columna fecha</label><select id="iF" data-imp="cF">${colOpt(I.cF)}</select></div><div><label class="f" for="iD">Columna descripción</label><select id="iD" data-imp="cD">${colOpt(I.cD)}</select></div>
-    <div><label class="f" for="iM">Monto (una columna)</label><select id="iM" data-imp="cM">${colOpt(I.cM)}</select></div><div><label class="f" for="iCa">Cargos</label><select id="iCa" data-imp="cC">${colOpt(I.cC)}</select></div><div><label class="f" for="iA">Abonos</label><select id="iA" data-imp="cA">${colOpt(I.cA)}</select></div></div>
-    ${I.cM >= 0 ? `<label class="check"><input type="checkbox" data-imp="posGasto" ${I.posGasto ? 'checked' : ''}> Los montos positivos son gastos (común en tarjetas)</label>` : ''}
-    <p class="small"><b>${out.length}</b> movimientos nuevos${dup ? `, ${dup} repetidos se omiten` : ''}.</p>
+  const lote = (I, l) => { const colOpt = sel => opt(-1, '—', sel) + I.head.map((h, i) => opt(i, h || 'Columna ' + (i + 1), sel)).join(''), sel = (k, lab) => `<div><label class="f" for="i${k}${l}">${lab}</label><select id="i${k}${l}" data-imp="${k}" data-l="${l}">${colOpt(I[k])}</select></div>`;
+    return `<div class="card"><div class="kv" style="padding:0 0 4px"><b style="overflow-wrap:anywhere">${esc(I.nombre)}</b><span class="num small">${I.n} nuevos</span></div>
+      <label class="f" for="iC${l}">Cuenta</label><select id="iC${l}" data-imp="cuenta" data-l="${l}">${cuentasOpt(I.cuenta)}</select>
+      ${I.cM >= 0 ? `<label class="check"><input type="checkbox" data-imp="posGasto" data-l="${l}" ${I.posGasto ? 'checked' : ''}> Los montos positivos son gastos (común en tarjetas)</label>` : ''}
+      <details class="more"><summary>Columnas</summary><div class="grid2">${sel('cF', 'Fecha')}${sel('cD', 'Descripción')}${sel('cM', 'Monto (una columna)')}${sel('cC', 'Cargos')}${sel('cA', 'Abonos')}</div></details></div>`; };
+  $('#impPaso').innerHTML = `${IMP.errores.map(x => `<p class="neg small">${esc(x)}</p>`).join('')}${IMP.lotes.map(lote).join('')}
+    <p class="small"><b>${out.length}</b> movimientos nuevos${IMP.lotes.length > 1 ? ` de ${IMP.lotes.length} archivos` : ''}${dup ? `, ${dup} repetidos se omiten` : ''}.</p>
     ${out.length ? `<div class="card" style="padding-block:4px"><div class="lista">${out.slice(0, 6).map(movItem).join('')}</div></div>` : ''}
     <button class="btn pri full" data-act="impOk" ${out.length ? '' : 'disabled'}>Importar ${out.length}</button>`;
 }
@@ -779,7 +795,7 @@ const ACT = {
   borrarEjemplo: () => { F.set(F.base()); F.S.inicio = true; F.guardar(); go('inicio'); formCuenta(null, 'debito'); },
   borrarTodo: () => { F.set(F.base()); F.guardar(); cerrar(); go('inicio'); toast('Datos borrados'); },
   importar,
-  impOk: () => { const { out } = filasImp(); F.S.mov.push(...out); if (IMP.cuenta) F.S.ajustes.ultimaCuenta = IMP.cuenta; cerrar(); cambio(); toast(`${out.length} movimientos importados`, () => { const ids = new Set(out.map(x => x.id)); F.S.mov = F.S.mov.filter(x => !ids.has(x.id)); cambio(); }); }
+  impOk: () => { const { out } = filasImp(); F.S.mov.push(...out);  cerrar(); cambio(); toast(`${out.length} movimientos importados`, () => { const ids = new Set(out.map(x => x.id)); F.S.mov = F.S.mov.filter(x => !ids.has(x.id)); cambio(); }); }
 };
 const FORM = {
   qaTexto: () => { const p = interpretar($('#qaTexto').value); if (!p) { toast('Escribe algo como "café 45"'); return; } QA.tipo = p.tipo; guardarQA(p.cat, p); },
@@ -847,7 +863,7 @@ document.addEventListener('submit', e => { const f = e.target, h = FORM[f.datase
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.qf && QA) { const k = el.dataset.qf; QA[k] = el.type === 'checkbox' ? el.checked : el.value; if (k === 'cuenta' || k === 'destino') { QA.abierto = !!el.closest('details'); pintarQA(); } return; }
-  if (el.dataset.imp && IMP) { const k = el.dataset.imp; IMP[k] = el.type === 'checkbox' ? el.checked : k === 'cuenta' ? el.value : +el.value; if (k === 'cuenta') { const a = F.cta(el.value); IMP.posGasto = !!(a && a.tipo === 'credito'); } pintarImp(); return; }
+  if (el.dataset.imp && IMP) { const k = el.dataset.imp, L = IMP.lotes[+el.dataset.l]; L[k] = el.type === 'checkbox' ? el.checked : k === 'cuenta' ? el.value : +el.value; if (k === 'cuenta') { const a = F.cta(el.value); L.posGasto = !!(a && a.tipo === 'credito'); } pintarImp(); return; }
   if (el.dataset.presup) { const v = num(el.value); if (v > 0) F.S.presup[el.dataset.presup] = v; else delete F.S.presup[el.dataset.presup]; F.guardar(); render(); return; }
   if (el.dataset.actInput === 'extraD') { extraDeuda = Math.max(0, num(el.value)); render(); return; }
   if (el.dataset.actInput === 'r52b') { F.S.reto52.base = Math.max(1, num(el.value)); cambio(); return; }

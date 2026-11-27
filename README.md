@@ -6,7 +6,7 @@ App web instalable (PWA) para iPhone que lleva tus ingresos, gastos, cuentas y d
 
 - **Registro rápido** (botón rojo +): escribes el monto en el teclado y tocas la categoría, y queda guardado. También puedes escribir "café 45", usar tus favoritos o escanear un ticket. Tienes 5 segundos para deshacer.
 - **Inicio**: tu saldo total, el saldo del mes (lo que entró − lo que salió − intereses), los próximos 14 días con su nivel de saturación, tu puntaje de salud financiera, avisos, tus cuentas y los últimos movimientos. Al empezar cada mes aparece el resumen del mes anterior con tus logros.
-- **Cuentas**: débito, tarjetas de crédito (con meses sin intereses, pago para no generar intereses y mejor día para comprar) y préstamos. Puedes editar cualquier saldo. Además: metas de ahorro, quién te debe y a quién le debes, e importar el estado de cuenta (PDF, CSV o Excel; también PDF con contraseña).
+- **Cuentas**: débito, tarjetas de crédito (con meses sin intereses, pago para no generar intereses y mejor día para comprar) y préstamos. Puedes editar cualquier saldo. Además: metas de ahorro, quién te debe y a quién le debes, e importar estados de cuenta (PDF, CSV o Excel, varios a la vez; también PDF con contraseña).
 - **Deudas**: resumen de lo que debes y un calendario con pagos, cortes, nómina, suscripciones y recordatorios. Muestra la saturación por día y por mes, los recurrentes que se registran solos y te deja exportar todo al Calendario del iPhone (.ics con avisos).
 - **Analista**: reporte semanal, quincenal, mensual o de 6 meses con a dónde se fue tu dinero, lo que detectó y un plan para los próximos días. El reporte se descarga o se copia para pasárselo a una IA. Incluye también:
   - plan para salir de deudas (avalancha o bola de nieve);
