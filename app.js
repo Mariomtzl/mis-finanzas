@@ -364,6 +364,7 @@ function pintarQA() {
   $('#qa').innerHTML = `<div class="seg">${[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transfer', 'Pago o traspaso']].map(([k, l]) => `<button type="button" class="${q.tipo === k ? 'on' : ''}" data-qa="tipo" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="monto ${q.tipo === 'gasto' ? 'g' : q.tipo === 'ingreso' ? 'i' : ''}" id="qaMonto" aria-live="polite">${montoTxt()}</div>
   ${q.tipo === 'transfer' ? '' : `<form data-form="qaTexto"><input type="text" id="qaTexto" placeholder="O escribe: café 45, nómina 14500…" autocomplete="off" enterkeyhint="done" aria-label="Registro por texto"></form><div id="qaPrev"></div>`}
+  ${q.otros && q.otros.length ? `<div class="chips" style="margin-top:6px"><span class="small mute" style="align-self:center;white-space:nowrap">${q.monto ? '¿Otro total?' : '¿Cuál es el total?'}</span>${q.otros.map(v => `<button type="button" class="chip" data-qa="setm" data-v="${v}">${$m(v)}</button>`).join('')}</div>` : ''}
   ${favs.length ? `<div class="chips" style="margin-top:6px">${favs.map(t => `<button type="button" class="chip" data-qa="fav" data-id="${esc(t.id)}">${esc(t.nota)} ${$0(t.monto)}</button>`).join('')}</div>` : ''}
   ${q.tipo === 'transfer' ? `<div class="grid2"><div><label class="f" for="qaCuenta2">Desde</label><select id="qaCuenta2" data-qf="cuenta">${cuentasOpt(q.cuenta, () => true, 'Externa / efectivo')}</select></div><div><label class="f" for="qaDestino">Hacia</label><select id="qaDestino" data-qf="destino">${cuentasOpt(q.destino)}</select></div></div>${(() => { const d = F.cta(q.destino); return d && d.tipo === 'credito' ? `<div class="btns"><button type="button" class="chip" data-qa="setm" data-v="${F.pagoNoInt(d).toFixed(2)}">No generar intereses ${$0(F.pagoNoInt(d))}</button><button type="button" class="chip" data-qa="setm" data-v="${F.pagoMin(d).toFixed(2)}">Mínimo ${$0(F.pagoMin(d))}</button></div>` : d && d.tipo === 'prestamo' && d.pagoMensual ? `<div class="btns"><button type="button" class="chip" data-qa="setm" data-v="${d.pagoMensual}">Mensualidad ${$0(d.pagoMensual)}</button></div>` : ''; })()}` :
       `<div class="cats">${cats.map(c => `<button type="button" data-qa="cat" data-v="${c.id}" class="${q.sug === c.id ? 'sug' : ''}"><span class="dot" style="background:${c.c}">${ico(c.i)}</span>${c.s || c.n}</button>`).join('')}</div>`}
@@ -412,28 +413,86 @@ function guardarTransfer() {
   S.mov.push(t); cerrar(); cambio();
   toast(`${t.nota}: ${$m(monto)}`, () => { F.S.mov = F.S.mov.filter(x => x.id !== t.id); cambio(); });
 }
-async function prepImagen(file) {
-  // Reduce, pasa a grises y sube contraste: los tickets térmicos se leen mejor.
-  const img = await createImageBitmap(file), k = Math.min(1, 1800 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-  const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
-  const d = x.getImageData(0, 0, c.width, c.height), p = d.data, h = new Array(256).fill(0);
-  for (let i = 0; i < p.length; i += 4) { const g = Math.round(p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114); p[i] = g; h[g]++; }
-  const tot = p.length / 4; let lo = 0, hi = 255, acc = 0; for (let i = 0; i < 256; i++) { acc += h[i]; if (acc > tot * .02) { lo = i; break; } } acc = 0; for (let i = 255; i >= 0; i--) { acc += h[i]; if (acc > tot * .02) { hi = i; break; } }
+const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', TESS_LANG = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int';
+async function cargarImg(file) {
+  // <img> respeta la orientación de la foto del iPhone (EXIF); así no se lee de lado.
+  const url = URL.createObjectURL(file), img = new Image(); img.src = url;
+  try { await img.decode(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  return img;
+}
+function lienzo(img, lado, binario, giro = 0) {
+  const w0 = img.naturalWidth, h0 = img.naturalHeight, k = Math.min(2, lado / Math.max(w0, h0)), W = Math.round(w0 * k), H = Math.round(h0 * k);
+  const c = document.createElement('canvas'); c.width = giro % 180 ? H : W; c.height = giro % 180 ? W : H;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.translate(c.width / 2, c.height / 2); x.rotate(giro * Math.PI / 180); x.drawImage(img, -W / 2, -H / 2, W, H); x.setTransform(1, 0, 0, 1, 0, 0);
+  const cw = c.width, ch = c.height, d = x.getImageData(0, 0, cw, ch), p = d.data, n = cw * ch, g = new Float32Array(n), hist = new Array(256).fill(0);
+  for (let i = 0; i < n; i++) { const v = Math.round(p[i * 4] * .299 + p[i * 4 + 1] * .587 + p[i * 4 + 2] * .114); g[i] = v; hist[v]++; }
+  let lo = 0, hi = 255, acc = 0;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * .02) { lo = i; break; } } acc = 0;
+  for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * .02) { hi = i; break; } }
   const r = 255 / Math.max(1, hi - lo);
-  for (let i = 0; i < p.length; i += 4) { const g = F.clamp((p[i] - lo) * r, 0, 255); p[i] = p[i + 1] = p[i + 2] = g; }
+  for (let i = 0; i < n; i++) g[i] = F.clamp((g[i] - lo) * r, 0, 255);
+  let out = g;
+  if (binario) { // Umbral adaptativo (Bradley): cada punto se compara con el promedio de su zona; aguanta sombras.
+    const I = new Float64Array((cw + 1) * (ch + 1)), s2 = Math.max(8, Math.round(cw / 16)), t = .15; out = new Float32Array(n);
+    for (let y = 0; y < ch; y++) { let fila = 0; for (let xx = 0; xx < cw; xx++) { fila += g[y * cw + xx]; I[(y + 1) * (cw + 1) + xx + 1] = I[y * (cw + 1) + xx + 1] + fila; } }
+    for (let y = 0; y < ch; y++) for (let xx = 0; xx < cw; xx++) {
+      const x1 = Math.max(0, xx - s2), x2 = Math.min(cw - 1, xx + s2), y1 = Math.max(0, y - s2), y2 = Math.min(ch - 1, y + s2), cnt = (x2 - x1 + 1) * (y2 - y1 + 1);
+      const sum = I[(y2 + 1) * (cw + 1) + x2 + 1] - I[y1 * (cw + 1) + x2 + 1] - I[(y2 + 1) * (cw + 1) + x1] + I[y1 * (cw + 1) + x1];
+      out[y * cw + xx] = g[y * cw + xx] * cnt <= sum * (1 - t) ? 0 : 255;
+    }
+  }
+  for (let i = 0; i < n; i++) p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = out[i];
   x.putImageData(d, 0, 0); return c;
 }
+let _ocr = null;
+async function ocr() {
+  if (_ocr) return _ocr;
+  await script(TESS);
+  _ocr = Tesseract.createWorker('spa', 1, { langPath: TESS_LANG }).catch(e => { _ocr = null; throw e; });
+  return _ocr;
+}
 async function leerTicket(file) {
-  toast('Leyendo ticket… puede tardar unos segundos');
+  toast('Leyendo ticket…');
   try {
-    await script('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    let img = file; try { img = await prepImagen(file); } catch (e) { }
-    const r = await Tesseract.recognize(img, 'spa', { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int' });
-    const p = F.parseTicket(r.data.text || ''); if (!p.monto) throw new Error('sin total');
-    Object.assign(QA, { tipo: 'gasto', monto: String(p.monto), nota: p.tienda, sug: p.cat, abierto: true }, p.fecha ? { fecha: p.fecha } : {});
-    pintarQA(); toast(`${p.tienda}: ${$m(p.monto)}${p.fecha ? ' del ' + F.fCorta(p.fecha) : ''}. Revisa y toca la categoría marcada.`);
-  } catch (e) { toast('No pude leer el total. Tip: toma la foto de frente, con buena luz y solo el ticket; o escribe el monto.'); }
+    const img = await cargarImg(file), w = await ocr(), votos = new Map(), lineas = new Map(), kw = new Map(), pas = new Map(), sumaOk = new Set(); let info = null;
+    const confirmado = v => (lineas.get(v) || 0) >= 2 || sumaOk.has(v) || (kw.get(v) || 0) >= 2 || ((kw.get(v) || 0) >= 1 && (pas.get(v) || 0) >= 2);
+    const claro = () => { const o = [...votos].sort((a, b) => b[1] - a[1]); return o.length && o[0][1] >= 7 && confirmado(o[0][0]) && (o.length < 2 || o[0][1] >= o[1][1] * 1.5); };
+    // Lecturas: normal, con umbral adaptativo (sombras) y, si no aparece un total, la foto girada.
+    const pasadas = [[2000, false, 0, '3'], [2400, true, 0, '6'], [2000, false, 0, '4'], [2000, true, 90, '3'], [2000, true, 270, '3']];
+    for (const [k, [lado, bin, giro, psm]] of pasadas.entries()) {
+      if (k === 3 && votos.size && [...votos.values()].some(v => v >= 7)) break;
+      if (k) toast(k < 3 ? 'Revisando el total…' : 'Probando la foto girada…');
+      await w.setParameters({ tessedit_pageseg_mode: psm });
+      const lz = lienzo(img, lado, bin, giro), { data } = await w.recognize(lz);
+      const p = F.parseTicket(data.text || '');
+      for (const [v, sc] of p.cands) { votos.set(v, (votos.get(v) || 0) + sc); if (sc >= 7) kw.set(v, (kw.get(v) || 0) + 1); }
+      for (const [v, n] of p.veces) { lineas.set(v, Math.max(lineas.get(v) || 0, n)); pas.set(v, (pas.get(v) || 0) + 1); }
+      p.suma.forEach(v => sumaOk.add(v));
+      // Relectura fina: en las líneas del total, recorto la parte derecha (donde va el monto), la agrando y leo solo números.
+      const clave = (data.lines || []).filter(l => /t[o0]ta[l1i]|pagad|a pagar|importe|visa|master|amex|d[eé]bito|cr[eé]dito|tarjeta/i.test(l.text)).slice(0, 4);
+      if (clave.length) {
+        await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,' });
+        for (const l of clave) {
+          const b = l.bbox, x0 = b.x0 + (b.x1 - b.x0) * .45, hh = b.y1 - b.y0, sc = Math.min(4, 90 / Math.max(10, hh));
+          const c = document.createElement('canvas'); c.width = Math.round((b.x1 - x0 + 16) * sc); c.height = Math.round((hh + 12) * sc);
+          const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(lz, x0 - 8, b.y0 - 6, b.x1 - x0 + 16, hh + 12, 0, 0, c.width, c.height);
+          const t = (await w.recognize(c)).data.text || '';
+          const vs = (t.replace(/\s/g, '').match(/\d{1,3}(?:,\d{3})*\.\d{2}|\d+[.,]\d{2}/g) || []).map(x => parseFloat(x.replace(/,(?=\d{3})/g, '').replace(',', '.'))).filter(v => v > 0 && v < 100000);
+          if (vs.length) votos.set(vs[vs.length - 1], (votos.get(vs[vs.length - 1]) || 0) + (/sub/i.test(l.text) ? 4 : 8));
+        }
+        await w.setParameters({ tessedit_char_whitelist: '' });
+      }
+      if (!info || (p.marca && !info.marca)) info = { ...p, fecha: p.fecha || (info && info.fecha) }; else if (!info.fecha && p.fecha) info.fecha = p.fecha;
+      if (claro()) break;
+    }
+    const orden = [...votos].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+    if (!orden.length) throw new Error('sin total');
+    const seguro = orden[0][1] >= 7 && confirmado(orden[0][0]);
+    Object.assign(QA, { tipo: 'gasto', monto: seguro ? String(orden[0][0]) : '', nota: info.tienda, sug: info.cat, abierto: true, otros: orden.slice(seguro ? 1 : 0, 4).map(o => o[0]) }, info.fecha ? { fecha: info.fecha } : {});
+    pintarQA();
+    toast(seguro ? `${info.tienda}: ${$m(orden[0][0])}. Si no es, toca otro monto o escríbelo.` : 'No estoy seguro del total: elige uno de los montos de arriba o escríbelo.');
+  } catch (e) { toast('No pude leer el total. Toma la foto de frente, con buena luz y solo el ticket; o escribe el monto.'); }
 }
 
 /* ---------- Formularios de entidades ---------- */

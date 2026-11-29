@@ -437,16 +437,22 @@ const MES_TK = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6,
 function parseTicket(txt) {
   const lines = String(txt || '').split(/\n/).map(s => s.trim()).filter(Boolean);
   const nums = s => (s.replace(/\s/g, '').match(/\$?\d{1,3}(?:[,.]\d{3})*[.,]\d{2}(?!\d)|\$?\d+[.,]\d{2}(?!\d)/g) || []).map(x => parseFloat(x.replace('$', '').replace(/[,.](?=\d{3}(\D|$))/g, '').replace(',', '.'))).filter(n => n > 0 && n < 100000);
-  // 1) Total: busco la línea más confiable
-  let monto = 0, mejor = 0;
+  // 1) Total: cada monto suma puntos según la línea donde aparece y cuántas veces se repite
+  const cand = new Map(), add = (v, x) => cand.set(v, (cand.get(v) || 0) + x), veces = new Map(), suma = new Set();
   for (const l of lines) {
     const n = norm(l).replace(/0(?=[a-z])|(?<=[a-z])0/g, 'o');
-    if (/cambio|efectivo|recibido|su pago|ahorr|descuento|desc\.|i\.?v\.?a|ieps|puntos|propina sugerida|articulos|piezas/.test(n) && !/total a pagar/.test(n)) continue;
     const v = nums(l); if (!v.length) continue;
-    const p = /sub\s*-?\s*t[o0]ta[l1i]/.test(n) ? 2 : /t[o0]ta[l1i]|a pagar|importe total/.test(n) ? 5 : /pagad[oa]|monto|importe|venta/.test(n) ? 4 : /visa|master|amex|debito|credito|tarjeta|tdd|tdc/.test(n) ? 3 : 0;
-    if (p && p >= mejor) { mejor = p; monto = v[v.length - 1]; }
+    if (/cambio|efectivo|recibido|su pago|ahorr|descuento|desc\.|i\.?v\.?a|ieps|puntos|propina sugerida|articulos|piezas|\bcant\b/.test(n) && !/total a pagar/.test(n)) continue;
+    const p = /sub\s*-?\s*t[o0]ta[l1i]/.test(n) ? 3 : /t[o0]ta[l1i]|a pagar|importe total/.test(n) ? 8 : /pagad[oa]|monto|importe|venta/.test(n) ? 6 : /visa|master|amex|debito|credito|tarjeta|tdd|tdc|banamex|bbva|santander|banorte/.test(n) ? 6 : 0;
+    v.forEach((x, k) => { add(x, 1 + (k === v.length - 1 ? p : p / 3)); veces.set(x, (veces.get(x) || 0) + 1); });
   }
-  if (!monto) { const all = lines.flatMap(nums); monto = all.length ? Math.max(...all) : 0; }
+  // Si un monto es la suma de los productos que aparecen antes, casi seguro es el total.
+  { const vistos = []; for (const l of lines) { const v = nums(l); if (!v.length) continue; const last = v[v.length - 1], tot = Math.round(vistos.reduce((a, b) => a + b, 0) * 100) / 100;
+    if (vistos.length >= 2 && Math.abs(tot - last) < .015) { add(last, 8); suma.add(last); } else if (!cand.has(last) || cand.get(last) < 3) vistos.push(last); } }
+  // "$331" a veces se lee "5331" u "8331": si el número sin su primer dígito también aparece, gana ese.
+  for (const [v, sc] of [...cand]) { const e = String(Math.floor(v)); if (e.length >= 3 && /^[58]/.test(e)) { const w = Math.round((v - +e[0] * 10 ** (e.length - 1)) * 100) / 100; if (cand.has(w)) { add(w, sc); veces.set(w, (veces.get(w) || 0) + (veces.get(v) || 0)); cand.delete(v); } } }
+  const cands = [...cand].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  const monto = cands.length ? cands[0][0] : 0;
   // 2) Tienda: marcas conocidas; si no, la primera línea con letras que no sea publicidad
   const todo = norm(lines.join(' ')), junto = todo.replace(/[^a-z0-9]/g, '');
   let tienda = '', cat = '';
@@ -467,7 +473,7 @@ function parseTicket(txt) {
     [/\b(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic|jan|apr|aug|dec)[a-z]*\.?\s*(\d{1,2})[\s,'’\/\-]+(\d{2,4})\b/g, m => ok(+m[3], MES_TK[m[1]], +m[2])]
   ];
   for (const [re, f] of pats) { let m; while (!fecha && (m = re.exec(t))) fecha = f(m); if (fecha) break; }
-  return { monto, tienda, cat: cat || categorizar(tienda, 'gasto'), fecha };
+  return { monto, cands, veces, suma, tienda, marca: !!MARCAS.find(m => m[1] === tienda), cat: cat || categorizar(tienda, 'gasto'), fecha };
 }
 
 /* Datos de ejemplo */
