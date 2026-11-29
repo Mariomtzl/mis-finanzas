@@ -423,6 +423,53 @@ function finiquito(bruto, anios, diasAnio, diasPend) {
   return { sal, ag, vac, prima, total: sal + ag + vac + prima };
 }
 
+/* Lectura de tickets (texto que devuelve el OCR) */
+const MARCAS = [
+  [/oxxo\s*gas/, 'OXXO Gas', 'gasolina'], [/pemex/, 'Pemex', 'gasolina'], [/g\s*500/, 'G500', 'gasolina'], [/shell/, 'Shell', 'gasolina'], [/mobil/, 'Mobil', 'gasolina'], [/arco\b/, 'Arco', 'gasolina'], [/gasolinera|estacion de servicio/, 'Gasolinera', 'gasolina'],
+  [/burger\s*k|whopper|king\s*pollo/, 'Burger King', 'comida'], [/big\s*mac|mc\s*flurry|mc\s*trio|cajita feliz/, "McDonald's", 'comida'], [/frappuccino/, 'Starbucks', 'comida'], [/mc\s*donald/, "McDonald's", 'comida'], [/\bkfc\b|kentucky/, 'KFC', 'comida'], [/starbucks/, 'Starbucks', 'comida'], [/domino/, "Domino's", 'comida'], [/little\s*caesar/, 'Little Caesars', 'comida'], [/carl.?s\s*jr/, "Carl's Jr", 'comida'], [/subway/, 'Subway', 'comida'], [/\bvips\b/, 'Vips', 'comida'], [/sanborns/, 'Sanborns', 'comida'], [/\btoks\b/, 'Toks', 'comida'], [/italian\s*coffee/, 'Italian Coffee', 'comida'], [/cafe\s*punta\s*del\s*cielo/, 'Punta del Cielo', 'comida'], [/wings\s*army/, 'Wings Army', 'comida'], [/pizza\s*hut/, 'Pizza Hut', 'comida'], [/popeyes/, 'Popeyes', 'comida'], [/el\s*pollo\s*loco/, 'El Pollo Loco', 'comida'],
+  [/farmacias?\s*guadalajara/, 'Farmacias Guadalajara', 'salud'], [/similares/, 'Farmacias Similares', 'salud'], [/del\s*ahorro/, 'Farmacias del Ahorro', 'salud'], [/benavides/, 'Farmacias Benavides', 'salud'], [/san\s*pablo/, 'Farmacia San Pablo', 'salud'], [/yza\b/, 'Farmacias Yza', 'salud'],
+  [/cinepolis/, 'Cinépolis', 'entretenimiento'], [/cinemex/, 'Cinemex', 'entretenimiento'],
+  [/liverpool/, 'Liverpool', 'compras'], [/coppel/, 'Coppel', 'compras'], [/elektra/, 'Elektra', 'compras'], [/home\s*depot/, 'Home Depot', 'compras'], [/palacio\s*de\s*hierro/, 'Palacio de Hierro', 'compras'], [/suburbia/, 'Suburbia', 'compras'], [/sears/, 'Sears', 'compras'], [/zara\b/, 'Zara', 'compras'], [/office\s*depot/, 'Office Depot', 'compras'], [/best\s*buy/, 'Best Buy', 'compras'], [/miniso/, 'Miniso', 'compras'], [/del\s*sol\b/, 'Del Sol', 'compras'],
+  [/oxxo/, 'OXXO', 'super'], [/7\s*-?\s*eleven|seven\s*eleven|7\s*eleven/, '7-Eleven', 'super'], [/circle\s*k/, 'Circle K', 'super'], [/\bextra\b.*tienda|tiendas?\s*extra/, 'Tiendas Extra', 'super'], [/kiosko/, 'Kiosko', 'super'], [/six\b.*tienda|tiendas?\s*six/, 'Six', 'super'],
+  [/bodega\s*aurrera|aurrera/, 'Bodega Aurrera', 'super'], [/wal\s*-?\s*mart/, 'Walmart', 'super'], [/soriana/, 'Soriana', 'super'], [/chedraui/, 'Chedraui', 'super'], [/\bh\s*-?\s*e\s*-?\s*b\b/, 'HEB', 'super'], [/costco/, 'Costco', 'super'], [/sam.?s\s*club|\bsams\b/, "Sam's Club", 'super'], [/la\s*comer|fresko|city\s*market|sumesa/, 'La Comer', 'super'], [/superama/, 'Superama', 'super'], [/calimax/, 'Calimax', 'super'], [/alsuper/, 'Alsuper', 'super'], [/casa\s*ley|\bley\b/, 'Casa Ley', 'super'], [/merco\b/, 'Merco', 'super'], [/smart\b/, 'S-Mart', 'super']
+];
+const MES_TK = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+function parseTicket(txt) {
+  const lines = String(txt || '').split(/\n/).map(s => s.trim()).filter(Boolean);
+  const nums = s => (s.replace(/\s/g, '').match(/\$?\d{1,3}(?:[,.]\d{3})*[.,]\d{2}(?!\d)|\$?\d+[.,]\d{2}(?!\d)/g) || []).map(x => parseFloat(x.replace('$', '').replace(/[,.](?=\d{3}(\D|$))/g, '').replace(',', '.'))).filter(n => n > 0 && n < 100000);
+  // 1) Total: busco la línea más confiable
+  let monto = 0, mejor = 0;
+  for (const l of lines) {
+    const n = norm(l).replace(/0(?=[a-z])|(?<=[a-z])0/g, 'o');
+    if (/cambio|efectivo|recibido|su pago|ahorr|descuento|desc\.|i\.?v\.?a|ieps|puntos|propina sugerida|articulos|piezas/.test(n) && !/total a pagar/.test(n)) continue;
+    const v = nums(l); if (!v.length) continue;
+    const p = /sub\s*-?\s*t[o0]ta[l1i]/.test(n) ? 2 : /t[o0]ta[l1i]|a pagar|importe total/.test(n) ? 5 : /pagad[oa]|monto|importe|venta/.test(n) ? 4 : /visa|master|amex|debito|credito|tarjeta|tdd|tdc/.test(n) ? 3 : 0;
+    if (p && p >= mejor) { mejor = p; monto = v[v.length - 1]; }
+  }
+  if (!monto) { const all = lines.flatMap(nums); monto = all.length ? Math.max(...all) : 0; }
+  // 2) Tienda: marcas conocidas; si no, la primera línea con letras que no sea publicidad
+  const todo = norm(lines.join(' ')), junto = todo.replace(/[^a-z0-9]/g, '');
+  let tienda = '', cat = '';
+  for (const [re, nombre, c] of MARCAS) if (re.test(todo) || re.test(junto)) { tienda = nombre; cat = c; break; }
+  if (!tienda) {
+    const pistas = [['comida', /papas|pepsi|coca|refresco|sandwich|hamburguesa|combo|comedor|para llevar|mesero|propina|alsea|restaurant/], ['gasolina', /litros|\blts?\b|magna|premium|diesel/], ['salud', /farmacia|medicamento|tabletas|capsulas|\bmg\b/], ['super', /abarrotes|\bkg\b|\bpza\b|leche|huevo|tortilla|despensa/]];
+    const h = pistas.find(([, re]) => re.test(todo)); cat = h ? h[0] : categorizar(todo, 'gasto');
+    tienda = cat && cat !== 'otros' ? 'Ticket de ' + catN(cat).toLowerCase() : 'Ticket';
+  }
+  // 3) Fecha del ticket (solo si es razonable: últimos 4 meses)
+  let fecha = '';
+  const ok = (y, m, d) => { y = y < 100 ? 2000 + y : y; if (m < 1 || m > 12 || d < 1 || d > 31) return ''; const f = `${y}-${pad(m)}-${pad(d)}`; return f <= HOY() && f >= addD(HOY(), -120) ? f : ''; };
+  const t = norm(lines.join('\n'));
+  const pats = [
+    [/(20\d{2})[-\/.](\d{1,2})[-\/.](\d{1,2})/g, m => ok(+m[1], +m[2], +m[3])],
+    [/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/g, m => ok(+m[3], +m[2], +m[1])],
+    [/\b(\d{1,2})[\s\/\-.]*(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic|jan|apr|aug|dec)[a-z]*\.?[\s\/\-.']*(\d{2,4})\b/g, m => ok(+m[3], MES_TK[m[2]], +m[1])],
+    [/\b(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic|jan|apr|aug|dec)[a-z]*\.?\s*(\d{1,2})[\s,'’\/\-]+(\d{2,4})\b/g, m => ok(+m[3], MES_TK[m[1]], +m[2])]
+  ];
+  for (const [re, f] of pats) { let m; while (!fecha && (m = re.exec(t))) fecha = f(m); if (fecha) break; }
+  return { monto, tienda, cat: cat || categorizar(tienda, 'gasto'), fecha };
+}
+
 /* Datos de ejemplo */
 function ejemplo() {
   S = base(); S.inicio = true; S.ejemplo = true; invalidar();
@@ -483,5 +530,5 @@ function ejemplo() {
   return S;
 }
 
-return { pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
+return { parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
 })();

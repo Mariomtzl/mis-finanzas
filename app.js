@@ -412,24 +412,28 @@ function guardarTransfer() {
   S.mov.push(t); cerrar(); cambio();
   toast(`${t.nota}: ${$m(monto)}`, () => { F.S.mov = F.S.mov.filter(x => x.id !== t.id); cambio(); });
 }
+async function prepImagen(file) {
+  // Reduce, pasa a grises y sube contraste: los tickets térmicos se leen mejor.
+  const img = await createImageBitmap(file), k = Math.min(1, 1800 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data, h = new Array(256).fill(0);
+  for (let i = 0; i < p.length; i += 4) { const g = Math.round(p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114); p[i] = g; h[g]++; }
+  const tot = p.length / 4; let lo = 0, hi = 255, acc = 0; for (let i = 0; i < 256; i++) { acc += h[i]; if (acc > tot * .02) { lo = i; break; } } acc = 0; for (let i = 255; i >= 0; i--) { acc += h[i]; if (acc > tot * .02) { hi = i; break; } }
+  const r = 255 / Math.max(1, hi - lo);
+  for (let i = 0; i < p.length; i += 4) { const g = F.clamp((p[i] - lo) * r, 0, 255); p[i] = p[i + 1] = p[i + 2] = g; }
+  x.putImageData(d, 0, 0); return c;
+}
 async function leerTicket(file) {
   toast('Leyendo ticket… puede tardar unos segundos');
   try {
     await script('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    const r = await Tesseract.recognize(file, 'spa', { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int' });
-    const p = parseTicket(r.data.text || ''); if (!p.monto) throw new Error('sin total');
-    Object.assign(QA, { tipo: 'gasto', monto: String(p.monto), nota: p.tienda, sug: F.categorizar(p.tienda + ' ' + r.data.text, 'gasto'), abierto: true });
-    pintarQA(); toast(`Total ${$m(p.monto)} en ${p.tienda}. Toca la categoría marcada para guardar.`);
-  } catch (e) { toast('No pude leer el ticket. Tip: en Fotos usa Texto en vivo para copiar el total y escríbelo aquí.'); }
-}
-function parseTicket(txt) {
-  const lines = txt.split(/\n/).map(s => s.trim()).filter(Boolean);
-  const nums = s => (s.replace(/\s/g, '').match(/\$?\d{1,3}(?:[,.]\d{3})*[.,]\d{2}(?!\d)|\$?\d+[.,]\d{2}(?!\d)/g) || []).map(x => parseFloat(x.replace('$', '').replace(/[,.](?=\d{3}(\D|$))/g, '').replace(',', '.')));
-  let monto = 0;
-  for (const l of lines) if (/total/i.test(l) && !/sub\s*-?\s*total/i.test(l)) { const n = nums(l); if (n.length) monto = n[n.length - 1]; }
-  if (!monto) { const all = lines.flatMap(nums).filter(n => n < 200000); monto = all.length ? Math.max(...all) : 0; }
-  const tienda = (lines.find(l => /[a-záéíóúñ]{3,}/i.test(l)) || 'Ticket').replace(/[^\wáéíóúñü .&-]/gi, '').trim().slice(0, 40) || 'Ticket';
-  return { monto, tienda };
+    let img = file; try { img = await prepImagen(file); } catch (e) { }
+    const r = await Tesseract.recognize(img, 'spa', { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int' });
+    const p = F.parseTicket(r.data.text || ''); if (!p.monto) throw new Error('sin total');
+    Object.assign(QA, { tipo: 'gasto', monto: String(p.monto), nota: p.tienda, sug: p.cat, abierto: true }, p.fecha ? { fecha: p.fecha } : {});
+    pintarQA(); toast(`${p.tienda}: ${$m(p.monto)}${p.fecha ? ' del ' + F.fCorta(p.fecha) : ''}. Revisa y toca la categoría marcada.`);
+  } catch (e) { toast('No pude leer el total. Tip: toma la foto de frente, con buena luz y solo el ticket; o escribe el monto.'); }
 }
 
 /* ---------- Formularios de entidades ---------- */
