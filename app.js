@@ -507,7 +507,57 @@ function formCuenta(id, tipoNuevo) {
     ${t === 'prestamo' ? `<div class="grid2"><div><label class="f" for="cO">Monto original</label><input type="number" inputmode="decimal" id="cO" name="montoOriginal" value="${esc(a.montoOriginal || '')}"></div><div><label class="f" for="cR">Tasa anual %</label><input type="number" inputmode="decimal" id="cR" name="tasa" value="${esc(a.tasa || '')}"></div><div><label class="f" for="cM">Pago mensual</label><input type="number" inputmode="decimal" id="cM" name="pagoMensual" value="${esc(a.pagoMensual || '')}"></div><div><label class="f" for="cP">Día de pago</label><input type="number" inputmode="numeric" min="1" max="31" id="cP" name="pago" value="${esc(a.pago || '')}"></div></div>` : ''}
     <button class="btn pri full" style="margin-top:14px">Guardar</button></form>
     ${id ? `<p class="xs mute">Si cambias el saldo, la app ajusta la cuenta para que coincida con tu banco sin borrar movimientos.</p><div class="btns">${t !== 'debito' ? `<button class="btn" data-act="pagar" data-id="${esc(id)}">Registrar pago</button>` : `<button class="btn" data-act="nuevo" data-cuenta="${esc(id)}">Registrar movimiento</button>`}<button class="btn red" data-act="borrarCuenta" data-id="${esc(id)}" data-confirm="1">Eliminar cuenta</button></div>
-    <div class="sec"><h2>Movimientos</h2></div><div class="card" style="padding-block:4px">${movs.length ? `<div class="lista">${movs.map(movItem).join('')}</div>` : '<div class="empty small">Sin movimientos.</div>'}</div>` : ''}`);
+    <div class="sec"><h2>Movimientos</h2>${movs.length ? `<button class="chip" data-act="movCuenta" data-id="${esc(id)}">Ver todos (${F.S.mov.filter(x => x.cuenta === id || x.destino === id).length})</button>` : ''}</div><div class="card" style="padding-block:4px">${movs.length ? `<div class="lista">${movs.map(movItem).join('')}</div>` : '<div class="empty small">Sin movimientos.</div>'}</div>` : ''}`);
+}
+let VC = null, volverCuenta = null;
+function efectoEn(t, a) {
+  const d = t.tipo === 'transfer' ? (t.cuenta === a.id ? -t.monto : 0) + (t.destino === a.id ? t.monto : 0) : t.tipo === 'ingreso' ? t.monto : -t.monto;
+  return a.tipo === 'debito' ? d : -d;
+}
+function inicioCorte(a) {
+  const h = new Date(), c = +a.corte; if (!c) return F.mesIni();
+  let y = h.getFullYear(), m = h.getMonth(); if (h.getDate() <= F.clampDia(y, m, c)) { m--; if (m < 0) { m = 11; y--; } }
+  return F.addD(F.iso(new Date(y, m, F.clampDia(y, m, c))), 1);
+}
+function verMovCuenta(id) {
+  const a = F.cta(id); if (!a) return;
+  VC = VC && VC.id === id ? VC : { id, per: a.tipo === 'credito' && a.corte ? 'corte' : 'mes', q: '', banco: '' };
+  const deuda = a.tipo !== 'debito';
+  const s = abrir(`<h2>${esc(a.nombre)}</h2>
+    <div class="seg" style="margin-bottom:8px">${[...(a.corte ? [['corte', 'Desde corte']] : []), ['mes', 'Este mes'], ['pasado', 'Mes pasado'], ['todo', 'Todo']].map(([k, l]) => `<button type="button" class="${VC.per === k ? 'on' : ''}" data-vc="${k}">${l}</button>`).join('')}</div>
+    <div class="grid2"><div><label class="f" for="vcQ">Buscar</label><input type="search" id="vcQ" value="${esc(VC.q)}" placeholder="Nota o monto"></div><div><label class="f" for="vcB">${deuda ? 'Deuda' : 'Saldo'} según tu banco</label><input type="number" inputmode="decimal" step="0.01" id="vcB" value="${esc(VC.banco)}" placeholder="Opcional"></div></div>
+    <div id="vcRes"></div>
+    <div class="btns"><button class="btn" data-act="cuenta" data-id="${esc(id)}">Ajustar saldo a mi banco</button></div>`);
+  s.querySelectorAll('[data-vc]').forEach(b => b.onclick = () => { VC.per = b.dataset.vc; verMovCuenta(id); });
+  $('#vcQ', s).oninput = e => { VC.q = e.target.value; pintarVC(a); };
+  $('#vcB', s).oninput = e => { VC.banco = e.target.value; pintarVC(a); };
+  pintarVC(a);
+}
+function pintarVC(a) {
+  const deuda = a.tipo !== 'debito', hoy = F.HOY();
+  // Saldo corrido en orden cronológico, igual que F.saldos()
+  const todos = F.S.mov.filter(t => t.cuenta === a.id || t.destino === a.id).map((t, i) => ({ t, i })).sort((x, y) => x.t.fecha < y.t.fecha ? -1 : x.t.fecha > y.t.fecha ? 1 : x.i - y.i);
+  let run = +a.base || 0; const filas = todos.map(({ t }) => { const e = efectoEn(t, a); run += e; return { t, e, despues: run }; });
+  const ini = VC.per === 'corte' ? inicioCorte(a) : VC.per === 'mes' ? F.mesIni() : VC.per === 'pasado' ? F.addM(F.mesIni(), -1) : '0000';
+  const fin = VC.per === 'pasado' ? F.mesFin(F.addM(F.mesIni(), -1)) : '9999';
+  const enPer = filas.filter(f => f.t.fecha >= ini && f.t.fecha <= fin);
+  const antes = filas.filter(f => f.t.fecha < ini), saldoIni = antes.length ? antes[antes.length - 1].despues : (+a.base || 0);
+  const n = F.norm(VC.q), vis = enPer.filter(f => !n || F.norm(`${f.t.nota} ${F.catN(f.t.cat)} ${f.t.monto}`).includes(n)).reverse();
+  const sube = enPer.filter(f => f.e > 0).reduce((x, f) => x + f.e, 0), baja = enPer.filter(f => f.e < 0).reduce((x, f) => x - f.e, 0);
+  const actual = F.saldos()[a.id] || 0, banco = VC.banco === '' ? null : num(VC.banco), dif = banco === null ? 0 : Math.round((actual - banco) * 100) / 100;
+  const sosp = new Set(); if (dif) for (const f of filas) if (Math.abs(Math.abs(f.e) - Math.abs(dif)) < .015) sosp.add(f.t.id);
+  const dup = new Set(); const k = new Map(); for (const f of filas) { const key = f.t.fecha + '|' + f.t.monto; if (k.has(key)) { dup.add(f.t.id); dup.add(k.get(key)); } else k.set(key, f.t.id); }
+  const L = deuda ? ['Cargos', 'Pagos y abonos'] : ['Entró', 'Salió'];
+  $('#vcRes').innerHTML = `<div class="card">
+      <div class="kv"><span>${deuda ? 'Deuda' : 'Saldo'} al inicio${VC.per === 'todo' ? ' (saldo inicial)' : ' del periodo'}</span><b>${$m(VC.per === 'todo' ? +a.base || 0 : saldoIni)}</b></div>
+      <div class="kv"><span>${L[0]}</span><b class="${deuda ? 'neg' : 'pos'}">+${$m(sube)}</b></div>
+      <div class="kv"><span>${L[1]}</span><b class="${deuda ? 'pos' : 'neg'}">−${$m(baja)}</b></div>
+      <div class="kv" style="border-top:1px solid var(--line);padding-top:8px"><span><b>${deuda ? 'Deuda' : 'Saldo'} en la app hoy</b></span><b>${$m(actual)}</b></div>
+      ${banco !== null ? `<div class="kv"><span>Diferencia con tu banco</span><b class="${dif ? 'neg' : 'pos'}">${dif ? (dif > 0 ? '+' : '−') + $m(Math.abs(dif)) : 'Cuadra'}</b></div>${dif ? `<p class="xs mute" style="margin:4px 0 0">${dif > 0 ? 'La app tiene de más' : 'A la app le falta'} ${$m(Math.abs(dif))}. ${sosp.size ? `Marqué ${sosp.size} movimiento(s) de ese monto: revisa si están duplicados${dif > 0 ? '' : ' o mal registrados'}.` : 'No hay un movimiento de ese monto exacto; busca uno que falte registrar o un monto mal escrito.'}</p>` : ''}` : ''}
+    </div>
+    <p class="small mute" style="margin:6px 0">${vis.length} movimientos${VC.per !== 'todo' ? ` desde ${F.fCorta(ini)}` : ''}. Toca uno para corregirlo.</p>
+    <div class="card" style="padding-block:4px"><div class="lista">${vis.map(({ t, e, despues }) => { const c = F.CAT[t.cat] || F.CAT.otros, tr = t.tipo === 'transfer', marca = sosp.has(t.id) ? 'background:color-mix(in srgb,var(--warn) 22%,transparent);' : '';
+      return `<button class="item" style="${marca}" data-act="movDeCuenta" data-id="${esc(t.id)}" data-cuenta="${esc(a.id)}"><span class="dot" style="background:${tr ? '#55606e' : c.c}">${ico(tr ? 'swap' : c.i)}</span><span class="t"><b>${esc(t.nota || (tr ? 'Transferencia' : F.catN(t.cat)))}</b><span>${F.fCorta(t.fecha)} · ${tr ? 'pago/traspaso' : esc(F.catN(t.cat))}${dup.has(t.id) ? ' · ¿repetido?' : ''}${sosp.has(t.id) ? ' · revisar' : ''}</span></span><span style="text-align:right"><b class="num ${(e > 0) !== deuda ? 'pos' : ''}">${e > 0 ? '+' : '−'}${$m(Math.abs(e))}</b><span class="xs mute num" style="display:block">${$m(despues)}</span></span></button>`; }).join('') || '<div class="empty small">Sin movimientos en este periodo.</div>'}</div></div>`;
 }
 function formMov(id) {
   const t = F.S.mov.find(x => x.id === id); if (!t) return;
@@ -825,8 +875,8 @@ const ACT = {
   nuevo: d => nuevo(d.cuenta ? { cuenta: d.cuenta } : {}), ajustes, cerrar,
   tab: d => go(d.t), sub: d => { sub[d.k] = d.v; render(); }, per: d => { per = d.v; render(); },
   todos: () => { const s = abrir(`<h2>Movimientos</h2><input type="search" id="buscar" placeholder="Buscar por nota, categoría o monto"><div class="card" style="padding-block:4px"><div class="lista" id="lt"></div></div>`); const pinta = q => { const n = F.norm(q); $('#lt', s).innerHTML = ordenMov().filter(t => !n || F.norm(`${t.nota} ${F.catN(t.cat)} ${t.monto}`).includes(n)).slice(0, 200).map(movItem).join('') || '<div class="empty">Sin resultados</div>'; }; pinta(''); $('#buscar', s).oninput = e => pinta(e.target.value); },
-  editMov: d => formMov(d.id), cuenta: d => formCuenta(d.id), nuevaCuenta: d => formCuenta(null, d.tipo),
-  borrarMov: d => { const S = F.S, t = S.mov.find(x => x.id === d.id); S.mov = S.mov.filter(x => x.id !== d.id); if (t && t.msi) S.msi = S.msi.filter(x => x.id !== t.msi); cerrar(); cambio(); toast('Movimiento eliminado', () => { F.S.mov.push(t); cambio(); }); },
+  editMov: d => { volverCuenta = null; formMov(d.id); }, movCuenta: d => verMovCuenta(d.id), movDeCuenta: d => { volverCuenta = d.cuenta; formMov(d.id); }, cuenta: d => formCuenta(d.id), nuevaCuenta: d => formCuenta(null, d.tipo),
+  borrarMov: d => { const S = F.S, t = S.mov.find(x => x.id === d.id); S.mov = S.mov.filter(x => x.id !== d.id); if (t && t.msi) S.msi = S.msi.filter(x => x.id !== t.msi); cerrar(); cambio(); toast('Movimiento eliminado', () => { F.S.mov.push(t); cambio(); }); if (volverCuenta) { const c = volverCuenta; volverCuenta = null; verMovCuenta(c); } },
   borrarCuenta: d => { const S = F.S; S.cuentas = S.cuentas.filter(a => a.id !== d.id); S.mov = S.mov.filter(t => t.cuenta !== d.id && t.destino !== d.id); S.msi = S.msi.filter(x => x.cuenta !== d.id); cerrar(); cambio(); toast('Cuenta eliminada'); },
   pagar: d => { const a = F.cta(d.id); const deb = F.S.cuentas.find(x => x.tipo === 'debito'); nuevo({ tipo: 'transfer', destino: d.id, cuenta: deb ? deb.id : '', monto: a ? String(Math.round((a.tipo === 'credito' ? F.pagoNoInt(a) : +a.pagoMensual || 0) * 100) / 100 || '') : '' }); },
   nuevoMsi: d => { window._pre = { cuenta: d.id, inicio: F.HOY().slice(0, 7), meses: 12 }; formSimple('msi'); }, msi: d => formSimple('msi', d.id),
@@ -877,7 +927,7 @@ const FORM = {
     if (t.tipo === 'transfer') { if (fd.has('destino')) t.destino = fd.get('destino'); if (!t.destino) { toast('Una transferencia necesita destino: edita de nuevo'); } }
     else { if (fd.has('cat')) t.cat = fd.get('cat'); delete t.destino; if (t.tipo === 'ingreso' && !F.CI.find(c => c.id === t.cat)) t.cat = 'otros_ing'; if (t.tipo !== 'ingreso' && F.CI.find(c => c.id === t.cat)) t.cat = 'otros'; }
     if (fd.get('ded')) t.ded = true; else delete t.ded;
-    cerrar(); cambio(); toast('Movimiento actualizado');
+    cerrar(); cambio(); toast('Movimiento actualizado'); if (volverCuenta) { const c = volverCuenta; volverCuenta = null; verMovCuenta(c); }
   },
   rec: (fd, f) => {
     const S = F.S, id = f.dataset.id; let r = id ? S.rec.find(x => x.id === id) : null;
