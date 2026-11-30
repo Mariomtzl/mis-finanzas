@@ -237,7 +237,7 @@ AN.fechas = () => {
 };
 AN.alcanza = () => {
   const S = F.S, r = window._sim || { precio: 6000, meses: 0, cuenta: (S.cuentas.find(a => a.tipo === 'credito') || S.cuentas[0] || {}).id || '' };
-  let h = `<form class="card" data-form="sim"><h2>¿Me alcanza?</h2><div class="grid2"><div><label class="f" for="simP">Precio</label><input type="number" inputmode="decimal" id="simP" name="precio" value="${esc(r.precio)}" min="1"></div><div><label class="f" for="simM">Forma de pago</label><select id="simM" name="meses">${[[0, 'De contado'], [3, '3 MSI'], [6, '6 MSI'], [9, '9 MSI'], [12, '12 MSI'], [18, '18 MSI'], [24, '24 MSI']].map(([v, l]) => opt(v, l, r.meses)).join('')}</select></div></div><label class="f" for="simC">Con qué cuenta</label><select id="simC" name="cuenta">${cuentasOpt(r.cuenta, a => a.tipo !== 'prestamo')}</select><button class="btn pri full" style="margin-top:12px">Calcular</button></form>`;
+  let h = `<form class="card" data-form="sim"><h2>¿Me alcanza?</h2><div class="grid2"><div><label class="f" for="simP">Precio</label><input type="number" inputmode="decimal" id="simP" name="precio" value="${esc(r.precio)}" min="1"></div><div><label class="f" for="simM">Forma de pago</label><select id="simM" name="meses">${[[0, 'De contado'], [3, '3 MSI'], [6, '6 MSI'], [9, '9 MSI'], [12, '12 MSI'], [15, '15 MSI'], [18, '18 MSI'], [24, '24 MSI']].map(([v, l]) => opt(v, l, r.meses)).join('')}</select></div></div><label class="f" for="simC">Con qué cuenta</label><select id="simC" name="cuenta">${cuentasOpt(r.cuenta, a => a.tipo !== 'prestamo')}</select><button class="btn pri full" style="margin-top:12px">Calcular</button></form>`;
   if (window._sim) {
     const ing = F.ingresoMensual() || 1, mens = r.meses ? r.precio / r.meses : r.precio, a = F.cta(r.cuenta), sal = F.saldos();
     const fijos = S.rec.filter(x => x.tipo === 'gasto').reduce((s, x) => s + F.mensualizar(x), 0) + F.deudas().reduce((s, d) => s + d.min, 0);
@@ -374,7 +374,7 @@ function pintarQA() {
     ${q.tipo !== 'transfer' ? `<label class="f" for="qaCuenta">Cuenta</label><select id="qaCuenta" data-qf="cuenta">${cuentasOpt(q.cuenta, () => true, 'Sin cuenta / efectivo')}</select>` : ''}
     <div class="grid2"><div><label class="f" for="qaFecha">Fecha</label><input type="date" id="qaFecha" data-qf="fecha" value="${q.fecha}"></div><div><label class="f" for="qaNota">Nota</label><input type="text" id="qaNota" data-qf="nota" value="${esc(q.nota)}" placeholder="Opcional"></div></div>
     ${q.tipo === 'gasto' ? `<label class="check"><input type="checkbox" data-qf="ded" ${q.ded ? 'checked' : ''}> Deducible (SAT)</label>
-      ${ac && ac.tipo === 'credito' ? `<label class="f" for="qaMsi">Meses sin intereses</label><select id="qaMsi" data-qf="msi">${[0, 3, 6, 9, 12, 18, 24].map(v => opt(v, v ? v + ' MSI' : 'No, una sola exhibición', q.msi)).join('')}</select>` : ''}
+      ${ac && ac.tipo === 'credito' ? `<label class="f" for="qaMsi">Meses sin intereses</label><select id="qaMsi" data-qf="msi">${[0, 3, 6, 9, 12, 15, 18, 24].map(v => opt(v, v ? v + ' MSI' : 'No, una sola exhibición', q.msi)).join('')}</select>` : ''}
       <div class="grid2"><div><label class="f" for="qaComp">Compartido con</label><input type="text" id="qaComp" data-qf="comp" value="${esc(q.comp)}" placeholder="Nombre"></div><div><label class="f" for="qaCompM">Te debe</label><input type="number" inputmode="decimal" id="qaCompM" data-qf="compMonto" value="${esc(q.compMonto)}" placeholder="$0"></div></div>` : ''}
   </details>
   ${q.tipo !== 'transfer' ? `<div class="btns"><label class="btn" for="qaFoto">${ico('camera')} Escanear ticket</label><input id="qaFoto" type="file" accept="image/*" style="display:none"></div>` : ''}`;
@@ -541,7 +541,7 @@ function formSimple(kind, id) {
     inversion: { arr: 'inversiones', t: 'inversión', f: [['nombre', 'Nombre', 'text', 'CETES 28 días'], ['tipo', 'Tipo', 'select', [['CETES', 'CETES'], ['Pagaré', 'Pagaré / cuenta'], ['Afore', 'Afore'], ['PPR', 'PPR'], ['Fondo/ETF', 'Fondo / ETF'], ['Acciones', 'Acciones'], ['Otro', 'Otro']]], ['monto', 'Monto invertido', 'number'], ['tasa', 'Rendimiento anual estimado %', 'number'], ['fecha', 'Desde', 'date']] },
     deseo: { arr: 'deseos', t: 'deseo', f: [['nombre', '¿Qué quieres comprar?', 'text', 'Audífonos'], ['precio', 'Precio', 'number']] },
     recordatorio: { arr: 'recordatorios', t: 'recordatorio', f: [['titulo', 'Qué', 'text', 'Pagar tenencia'], ['fecha', 'Fecha', 'date'], ['monto', 'Monto (opcional)', 'number'], ['mensual', 'Repetir cada mes', 'check']] },
-    msi: { arr: 'msi', t: 'compra a MSI', f: [['desc', 'Qué compraste', 'text', 'Laptop'], ['total', 'Total', 'number'], ['meses', 'Meses', 'select', [3, 6, 9, 12, 18, 24].map(v => [v, v + ' meses'])], ['inicio', 'Mes de compra', 'month'], ['cuenta', 'Tarjeta', 'select', S.cuentas.filter(a => a.tipo === 'credito').map(a => [a.id, a.nombre])]] }
+    msi: { arr: 'msi', t: 'compra a MSI', f: [['desc', 'Qué compraste', 'text', 'Laptop'], ['total', 'Total', 'number'], ['meses', 'Meses', 'select', [3, 6, 9, 12, 15, 18, 24].map(v => [v, v + ' meses'])], ['inicio', 'Mes de compra', 'month'], ['cuenta', 'Tarjeta', 'select', S.cuentas.filter(a => a.tipo === 'credito').map(a => [a.id, a.nombre])]] }
   }[kind];
   const x = id ? S[cfg.arr].find(y => y.id === id) || {} : (window._pre || {});
   window._pre = null;
