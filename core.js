@@ -519,6 +519,21 @@ function parsePortafolio(txt) {
   const f = String(txt).match(/(\d{2})\/(\d{2})\/(20\d{2})/);
   return { pos, fecha: f ? `${f[3]}-${f[2]}-${f[1]}` : '' };
 }
+// Mercado de capitales (BMV y SIC): lunes a viernes de 8:30 a 15:00, hora de CDMX.
+function mercado(now = new Date()) {
+  const P = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now).map(x => [x.type, x.value]));
+  const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(P.weekday), h = +P.hour % 24, mi = +P.minute, min = h * 60 + mi, habil = dow >= 1 && dow <= 5;
+  const hoy = `${P.year}-${P.month}-${P.day}`, abierto = habil && min >= 510 && min < 900;
+  let f = hoy; if (!habil || min < 900) { do { f = addD(f, -1); } while ([0, 6].includes(pd(f).getDay())); }
+  return { abierto, hoy, fechaCierre: f, hora: `${h}:${pad(mi)}` };
+}
+function fijarCierre(i, fecha) {
+  const valor = (i.posiciones || []).reduce((t, p) => t + (+p.valor || 0), 0) + (+i.efectivo || 0);
+  i.cierres = (i.cierres || []).filter(c => c.fecha !== fecha); i.cierres.push({ fecha, valor, pos: (i.posiciones || []).map(p => [p.ticker, +p.valor || 0]) });
+  i.cierres.sort((a, b) => a.fecha < b.fecha ? -1 : 1); if (i.cierres.length > 400) i.cierres = i.cierres.slice(-400);
+  i.fechaPos = fecha; i.vivo = null;
+}
+function variacion(i) { const c = i.cierres || []; if (c.length < 2) return null; const a = c[c.length - 2], b = c[c.length - 1]; return { de: a.fecha, a: b.fecha, dif: b.valor - a.valor, pct: a.valor ? b.valor / a.valor - 1 : 0 }; }
 const tickerKey = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /* Datos de ejemplo */
@@ -581,5 +596,5 @@ function ejemplo() {
   return S;
 }
 
-return { parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
+return { mercado, fijarCierre, variacion, parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
 })();
