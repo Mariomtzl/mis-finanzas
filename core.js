@@ -322,7 +322,23 @@ function salud() {
 }
 
 /* Inversiones */
-function valorInversion(i) { const anios = Math.max(0, difDias(i.fecha || HOY(), HOY()) / 365); return (+i.monto || 0) * Math.pow(1 + (+i.tasa || 0) / 100, anios); }
+// Traspasos hacia/desde una inversión usan el id "inv:<id>" como cuenta destino u origen.
+function aportesInv(i) {
+  const k = 'inv:' + i.id;
+  return S.mov.filter(t => t.tipo === 'transfer' && (t.destino === k || t.cuenta === k)).map(t => ({ fecha: t.fecha, monto: t.destino === k ? +t.monto : -t.monto }));
+}
+const aportadoInv = i => (+i.monto || 0) + aportesInv(i).reduce((s, a) => s + a.monto, 0);
+function valorInversion(i) {
+  const r = (+i.tasa || 0) / 100, crece = (m, f) => m * Math.pow(1 + r, Math.max(0, difDias(f || HOY(), HOY()) / 365));
+  const ap = aportesInv(i);
+  if (i.valorReal !== undefined && i.valorReal !== '' && i.fechaValor) return +i.valorReal + ap.filter(a => a.fecha > i.fechaValor).reduce((s, a) => s + crece(a.monto, a.fecha), 0);
+  return crece(+i.monto || 0, i.fecha) + ap.reduce((s, a) => s + crece(a.monto, a.fecha), 0);
+}
+function nombreCuenta(id) {
+  if (!id) return '';
+  if (String(id).startsWith('inv:')) { const i = S.inversiones.find(x => 'inv:' + x.id === id); return i ? i.nombre : 'Inversión'; }
+  const a = cta(id); return a ? a.nombre : '';
+}
 
 /* Reporte del analista */
 const PER = { semana: { n: 7, l: 'Semana' }, quincena: { n: 15, l: 'Quincena' }, mes: { n: 30, l: 'Mes' }, seis: { n: 182, l: '6 meses' } };
@@ -536,5 +552,5 @@ function ejemplo() {
   return S;
 }
 
-return { parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
+return { aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
 })();
