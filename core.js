@@ -331,6 +331,7 @@ const aportadoInv = i => (+i.monto || 0) + aportesInv(i).reduce((s, a) => s + a.
 function valorInversion(i) {
   const r = (+i.tasa || 0) / 100, crece = (m, f) => m * Math.pow(1 + r, Math.max(0, difDias(f || HOY(), HOY()) / 365));
   const ap = aportesInv(i);
+  if (i.posiciones && i.posiciones.length) return i.posiciones.reduce((t, p) => t + (+p.valor || 0), 0) + (+i.efectivo || 0) + ap.filter(x => x.fecha > (i.fechaPos || '')).reduce((t, x) => t + x.monto, 0);
   if (i.valorReal !== undefined && i.valorReal !== '' && i.fechaValor) return +i.valorReal + ap.filter(a => a.fecha > i.fechaValor).reduce((s, a) => s + crece(a.monto, a.fecha), 0);
   return crece(+i.monto || 0, i.fecha) + ap.reduce((s, a) => s + crece(a.monto, a.fecha), 0);
 }
@@ -492,6 +493,34 @@ function parseTicket(txt) {
   return { monto, cands, veces, suma, tienda, marca: !!MARCAS.find(m => m[1] === tienda), cat: cat || categorizar(tienda, 'gasto'), fecha };
 }
 
+/* Lectura de capturas del portafolio (GBM y similares) */
+function parsePortafolio(txt) {
+  const L = String(txt || '').split(/\n/).map(x => x.trim()).filter(Boolean), pos = [];
+  const esPal = t => /^[A-Z][A-Z0-9&]*\*?$/.test(t), esSerie = t => /^[A-Z0-9]{1,2}$/.test(t);
+  L.forEach((l, k) => {
+    const m = l.match(/\$\s?([\d,]+\.\d{2})\s?M?X?N?/i); if (!m) return;
+    if (/%/.test(l.slice(0, m.index))) return;
+    const valor = parseFloat(m[1].replace(/,/g, '')); if (!(valor > 0)) return;
+    let tk = l.slice(0, m.index).split(/\s+/).filter(Boolean);
+    while (tk.length && /^[•*·e.:x★_]+$/.test(tk[tk.length - 1])) tk.pop();
+    if (!tk.length || !/^\d+([.,]\d+)?$/.test(tk[tk.length - 1])) return;
+    const cantidad = parseFloat(tk.pop().replace(',', '.'));
+    while (tk.length && /^[•*·x★_]+$/.test(tk[tk.length - 1])) tk.pop();
+    if (!tk.length) return;
+    let u = tk[tk.length - 1].replace(/_\*$/, ''), ticker = '';
+    if (esSerie(u) && tk.length > 1 && esPal(tk[tk.length - 2]) && tk[tk.length - 2].length >= 2) ticker = tk[tk.length - 2] + ' ' + u;
+    else if (esPal(u) && u.replace('*', '').length >= 1 && !/^\d+$/.test(u)) ticker = u;
+    if (!ticker) return;
+    let nombre = (L[k + 1] || '').replace(/\s+\S{0,2}\s*[-+]?\d+[.,]\d+\s?%.*$/, '').replace(/\.{2,}.*$/, '').trim();
+    while (/^\S+\s/.test(nombre) && !/^[A-Z0-9&.,]{2,}$/.test(nombre.split(' ')[0])) nombre = nombre.replace(/^\S+\s+/, '');
+    if (/\$|%|actualizada|estimaci/i.test(nombre) || nombre.replace(/[^A-Za-z]/g, '').length < 5) nombre = '';
+    pos.push({ ticker, nombre: nombre.slice(0, 40), cantidad, valor });
+  });
+  const f = String(txt).match(/(\d{2})\/(\d{2})\/(20\d{2})/);
+  return { pos, fecha: f ? `${f[3]}-${f[2]}-${f[1]}` : '' };
+}
+const tickerKey = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 /* Datos de ejemplo */
 function ejemplo() {
   S = base(); S.inicio = true; S.ejemplo = true; invalidar();
@@ -552,5 +581,5 @@ function ejemplo() {
   return S;
 }
 
-return { aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
+return { parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
 })();

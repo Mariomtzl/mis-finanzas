@@ -316,7 +316,8 @@ INV.opciones = () => {
 INV.mias = () => {
   const S = F.S, tot = S.inversiones.reduce((s, i) => s + F.valorInversion(i), 0), apor = S.inversiones.reduce((s, i) => s + F.aportadoInv(i), 0);
   return `<section class="hero"><div class="lbl">Valor de tus inversiones</div><div class="big">${$m(tot)}</div><div class="small ${tot >= apor ? 'pos' : 'neg'}">${tot >= apor ? '+' : '−'}${$0(Math.abs(tot - apor))} sobre lo aportado (${$0(apor)})</div></section>
-  <div class="sec"><h2>Inversiones</h2><button class="chip" data-act="inversion">${ico('plus')} Agregar</button></div><div class="card" style="padding-block:4px">${S.inversiones.length ? `<div class="lista">${S.inversiones.map(i => { const v = F.valorInversion(i), a = F.aportadoInv(i); return `<button class="item" data-act="inversion" data-id="${esc(i.id)}"><span class="dot" style="background:var(--blue)">${ico('trend')}</span><span class="t"><b>${esc(i.nombre)}</b><span>Aportado ${$0(a)} · ${i.valorReal !== undefined && i.valorReal !== '' ? 'valor real al ' + F.fCorta(i.fechaValor) : esc(i.tasa || 0) + '% anual estimado'}</span></span><span style="text-align:right"><b class="num">${$0(v)}</b><span class="xs num ${v >= a ? 'pos' : 'neg'}" style="display:block">${v >= a ? '+' : '−'}${$0(Math.abs(v - a))}</span></span></button>`; }).join('')}</div>` : '<div class="empty small">Registra lo que tienes en GBM, CETES, Afore o fondos. Se suma a tu patrimonio en Inicio.</div>'}</div>
+  <div class="sec"><h2>Inversiones</h2><button class="chip" data-act="inversion">${ico('plus')} Agregar</button></div><div class="card" style="padding-block:4px">${S.inversiones.length ? `<div class="lista">${S.inversiones.map(i => { const v = F.valorInversion(i), a = F.aportadoInv(i); return `<button class="item" data-act="inversion" data-id="${esc(i.id)}"><span class="dot" style="background:var(--blue)">${ico('trend')}</span><span class="t"><b>${esc(i.nombre)}</b><span>Aportado ${$0(a)} · ${i.posiciones && i.posiciones.length ? `${i.posiciones.length} acciones${i.fechaPos ? ' · al ' + F.fCorta(i.fechaPos) : ''}` : i.valorReal !== undefined && i.valorReal !== '' ? 'valor real al ' + F.fCorta(i.fechaValor) : esc(i.tasa || 0) + '% anual estimado'}</span></span><span style="text-align:right"><b class="num">${$0(v)}</b><span class="xs num ${v >= a ? 'pos' : 'neg'}" style="display:block">${v >= a ? '+' : '−'}${$0(Math.abs(v - a))}</span></span></button>`; }).join('')}</div>` : '<div class="empty small">Registra lo que tienes en GBM, CETES, Afore o fondos. Se suma a tu patrimonio en Inicio.</div>'}</div>
+  ${(() => { const T = S.inversiones.flatMap(i => i.posiciones || []).sort((a, b) => b.valor - a.valor), t = T.reduce((s, p) => s + (+p.valor || 0), 0); return T.length ? `<div class="card"><h2>Distribución por acción</h2>${barras(T.slice(0, 12).map(p => ({ l: p.ticker, v: p.valor, c: 'var(--blue)', txt: `${$0(p.valor)} · ${pct(p.valor / t)}` })), T[0].valor)}</div>` : ''; })()}
   <div class="card small"><b>¿Cómo registro el dinero que meto o saco?</b><p style="margin:6px 0 0">No es gasto: es un <b>traspaso</b>. Abre la inversión y toca <b>Aportar</b> (de tu débito a la inversión) o <b>Retirar</b>. Tu débito baja o sube, la inversión cambia y tu patrimonio no se mueve. Para que el rendimiento sea exacto, escribe de vez en cuando el <b>valor real</b> que te muestra la app de tu inversión.</p></div>`;
 };
 INV.nomina = () => {
@@ -590,7 +591,7 @@ function formSimple(kind, id) {
   const S = F.S, cfg = {
     meta: { arr: 'metas', t: 'meta de ahorro', f: [['nombre', 'Nombre', 'text', 'Fondo de emergencia'], ['objetivo', 'Objetivo', 'number'], ['ahorrado', 'Ahorrado hoy', 'number'], ['fecha', 'Fecha meta (opcional)', 'date']] },
     comp: { arr: 'compartidos', t: 'deuda entre amigos', f: [['persona', 'Persona', 'text', 'Ana'], ['concepto', 'Concepto', 'text', 'Cena'], ['monto', 'Monto', 'number'], ['dir', 'Dirección', 'select', [['1', 'Me debe a mí'], ['-1', 'Yo le debo']]], ['fecha', 'Fecha para cobrar/pagar', 'date']] },
-    inversion: { arr: 'inversiones', t: 'inversión', f: [['nombre', 'Nombre', 'text', 'CETES 28 días'], ['tipo', 'Tipo', 'select', [['CETES', 'CETES'], ['Pagaré', 'Pagaré / cuenta'], ['Afore', 'Afore'], ['PPR', 'PPR'], ['Fondo/ETF', 'Fondo / ETF'], ['Acciones', 'Acciones'], ['Otro', 'Otro']]], ['monto', 'Monto invertido (sin contar aportes)', 'number'], ['origen', '¿De dónde salió el dinero?', 'select', [['', 'Ya lo tenía (no mover cuentas)'], ...S.cuentas.filter(a => a.tipo === 'debito').map(a => [a.id, 'De ' + a.nombre + ' (registra el traspaso)'])]], ['fecha', 'Fecha en que lo metiste', 'date'], ['tasa', 'Rendimiento anual estimado %', 'number'], ['valorReal', 'Valor real hoy (opcional, lo que dice tu app)', 'number']] },
+    inversion: { arr: 'inversiones', t: 'inversión', f: [['nombre', 'Nombre', 'text', 'CETES 28 días'], ['tipo', 'Tipo', 'select', [['CETES', 'CETES'], ['Pagaré', 'Pagaré / cuenta'], ['Afore', 'Afore'], ['PPR', 'PPR'], ['Fondo/ETF', 'Fondo / ETF'], ['Acciones', 'Acciones'], ['Otro', 'Otro']]], ['monto', 'Monto invertido (sin contar aportes)', 'number'], ['origen', '¿De dónde salió el dinero?', 'select', [['', 'Ya lo tenía (no mover cuentas)'], ...S.cuentas.filter(a => a.tipo === 'debito').map(a => [a.id, 'De ' + a.nombre + ' (registra el traspaso)'])]], ['fecha', 'Fecha en que lo metiste', 'date'], ['tasa', 'Rendimiento anual estimado %', 'number'], ['valorReal', 'Valor real hoy (opcional, si no capturas acciones)', 'number'], ['efectivo', 'Efectivo sin invertir (opcional)', 'number']] },
     deseo: { arr: 'deseos', t: 'deseo', f: [['nombre', '¿Qué quieres comprar?', 'text', 'Audífonos'], ['precio', 'Precio', 'number']] },
     recordatorio: { arr: 'recordatorios', t: 'recordatorio', f: [['titulo', 'Qué', 'text', 'Pagar tenencia'], ['fecha', 'Fecha', 'date'], ['monto', 'Monto (opcional)', 'number'], ['mensual', 'Repetir cada mes', 'check']] },
     msi: { arr: 'msi', t: 'compra a MSI', f: [['desc', 'Qué compraste', 'text', 'Laptop'], ['total', 'Total', 'number'], ['meses', 'Meses', 'select', [3, 6, 9, 12, 15, 18, 24].map(v => [v, v + ' meses'])], ['inicio', 'Mes de compra', 'month'], ['cuenta', 'Tarjeta', 'select', S.cuentas.filter(a => a.tipo === 'credito').map(a => [a.id, a.nombre])]] }
@@ -598,12 +599,56 @@ function formSimple(kind, id) {
   const x = id ? S[cfg.arr].find(y => y.id === id) || {} : (window._pre || {});
   window._pre = null;
   const val = k => k === 'dir' ? (x.monto < 0 ? '-1' : '1') : k === 'monto' && kind === 'comp' && x.monto ? Math.abs(x.monto) : x[k] ?? '';
-  abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${cfg.t}</h2><form data-form="simple" data-kind="${kind}" data-id="${esc(id || '')}">${cfg.f.map(([k, l, ty, ex]) => ty === 'select' ? `<label class="f" for="s_${k}">${l}</label><select id="s_${k}" name="${k}">${ex.map(([v, t]) => opt(v, t, val(k))).join('')}</select>` : ty === 'check' ? `<label class="check"><input type="checkbox" name="${k}" ${x[k] ? 'checked' : ''}> ${l}</label>` : `<label class="f" for="s_${k}">${l}</label><input id="s_${k}" name="${k}" type="${ty}" ${ty === 'number' ? 'inputmode="decimal" step="0.01"' : ''} value="${esc(val(k))}" ${ex ? `placeholder="${esc(ex)}"` : ''} ${k === 'nombre' || k === 'persona' || k === 'titulo' || k === 'desc' ? 'required' : ''}>`).join('')}
+  abrir(`<h2>${id ? (kind === 'inversion' ? esc(x.nombre || 'Inversión') : 'Editar ' + cfg.t) : 'Nueva ' + cfg.t}</h2>${kind === 'inversion' && id ? seccionAcciones(x) + '<div class="sec"><h2>Datos de la inversión</h2></div>' : ''}<form data-form="simple" data-kind="${kind}" data-id="${esc(id || '')}">${cfg.f.map(([k, l, ty, ex]) => ty === 'select' ? `<label class="f" for="s_${k}">${l}</label><select id="s_${k}" name="${k}">${ex.map(([v, t]) => opt(v, t, val(k))).join('')}</select>` : ty === 'check' ? `<label class="check"><input type="checkbox" name="${k}" ${x[k] ? 'checked' : ''}> ${l}</label>` : `<label class="f" for="s_${k}">${l}</label><input id="s_${k}" name="${k}" type="${ty}" ${ty === 'number' ? 'inputmode="decimal" step="0.01"' : ''} value="${esc(val(k))}" ${ex ? `placeholder="${esc(ex)}"` : ''} ${k === 'nombre' || k === 'persona' || k === 'titulo' || k === 'desc' ? 'required' : ''}>`).join('')}
     ${kind === 'msi' && !id ? '<label class="check"><input type="checkbox" name="registrar" checked> Registrar la compra como gasto en la tarjeta</label>' : ''}
     <button class="btn pri full" style="margin-top:12px">Guardar</button></form>
     ${id ? `<div class="btns">${kind === 'meta' ? `<button class="btn" data-act="aportar" data-id="${esc(id)}">Aportar</button>` : ''}${kind === 'inversion' ? `<button class="btn" data-act="invAportar" data-id="${esc(id)}">Aportar</button><button class="btn" data-act="invRetirar" data-id="${esc(id)}">Retirar</button>` : ''}${kind === 'comp' ? `<button class="btn" data-act="compPagado" data-id="${esc(id)}">Ya quedó saldado</button>` : ''}<button class="btn red" data-act="borrarSimple" data-kind="${kind}" data-id="${esc(id)}" data-confirm="1">Eliminar</button></div>` : ''}`);
+  const cap = document.getElementById('posFotos'); if (cap) cap.onchange = e => leerPortafolio(id, [...e.target.files]);
 }
 const ARR = { meta: 'metas', comp: 'compartidos', inversion: 'inversiones', deseo: 'deseos', recordatorio: 'recordatorios', msi: 'msi' };
+
+/* ---------- Acciones dentro de una inversión ---------- */
+function seccionAcciones(i) {
+  const P = (i.posiciones || []).slice().sort((a, b) => b.valor - a.valor), tot = P.reduce((s, p) => s + (+p.valor || 0), 0), v = F.valorInversion(i), ap = F.aportadoInv(i);
+  return `<div class="sec" style="margin-top:4px"><h2>Mis acciones</h2><button class="chip" data-act="posEditar" data-inv="${esc(i.id)}">${ico('plus')} Agregar</button></div>
+  <div class="card" style="padding-block:4px">${P.length ? `<div class="lista">${P.map(p => `<button class="item" data-act="posEditar" data-inv="${esc(i.id)}" data-id="${esc(p.id)}" style="display:block"><div class="kv" style="padding:0"><b>${esc(p.ticker)} <span class="xs mute">${esc(p.cantidad)} título${p.cantidad == 1 ? '' : 's'}</span></b><b class="num">${$m(p.valor)}</b></div><div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin-top:4px"><div class="bar"><i style="width:${tot ? p.valor / tot * 100 : 0}%;background:var(--blue)"></i></div><span class="xs mute num">${pct(tot ? p.valor / tot : 0)}</span></div>${p.nombre || +p.costo ? `<div class="xs mute" style="margin-top:2px">${esc(p.nombre || '')}${+p.costo ? ` · pagaste ${$0(p.costo)} · <span class="${p.valor >= p.costo ? 'pos' : 'neg'}">${p.valor >= p.costo ? '+' : '−'}${$0(Math.abs(p.valor - p.costo))}</span>` : ''}</div>` : ''}</button>`).join('')}</div>
+    <div class="kv" style="border-top:1px solid var(--line);padding-top:10px"><span>Acciones</span><b>${$m(tot)}</b></div>${+i.efectivo ? `<div class="kv"><span>Efectivo</span><b>${$m(i.efectivo)}</b></div>` : ''}<div class="kv"><span>Valor total</span><b>${$m(v)}</b></div><div class="kv"><span>Contra lo aportado (${$0(ap)})</span><b class="${v >= ap ? 'pos' : 'neg'}">${v >= ap ? '+' : '−'}${$m(Math.abs(v - ap))}</b></div>${i.fechaPos ? `<p class="xs mute" style="margin:2px 0 8px">Actualizado el ${F.fLarga(i.fechaPos)}.</p>` : ''}`
+    : '<div class="empty small">Agrega cada acción o fondo que tienes, o súbelas desde capturas de tu app de inversión.</div>'}</div>
+  <div class="btns"><label class="btn pri" for="posFotos">${ico('camera')} Actualizar desde capturas</label><input id="posFotos" type="file" accept="image/*" multiple style="display:none"></div>
+  <p class="xs mute">Toma captura de tu portafolio en la app de GBM (Nacional y SIC). Puedes subir varias a la vez; antes de guardar revisas lo que leí.</p>`;
+}
+function formPos(invId, posId) {
+  const i = F.S.inversiones.find(x => x.id === invId), p = posId ? (i.posiciones || []).find(x => x.id === posId) : {};
+  abrir(`<h2>${posId ? esc(p.ticker) : 'Nueva acción'}</h2><form data-form="pos" data-inv="${esc(invId)}" data-id="${esc(posId || '')}">
+    <div class="grid2"><div><label class="f" for="pT">Emisora</label><input type="text" id="pT" name="ticker" required value="${esc(p.ticker || '')}" placeholder="FUNO 11" autocapitalize="characters"></div><div><label class="f" for="pC">Títulos</label><input type="number" inputmode="decimal" step="any" id="pC" name="cantidad" value="${esc(p.cantidad ?? '')}"></div></div>
+    <label class="f" for="pN">Nombre (opcional)</label><input type="text" id="pN" name="nombre" value="${esc(p.nombre || '')}">
+    <div class="grid2"><div><label class="f" for="pV">Valor actual total</label><input type="number" inputmode="decimal" step="0.01" id="pV" name="valor" required value="${esc(p.valor ?? '')}"></div><div><label class="f" for="pK">Lo que pagaste (opcional)</label><input type="number" inputmode="decimal" step="0.01" id="pK" name="costo" value="${esc(p.costo ?? '')}"></div></div>
+    <button class="btn pri full" style="margin-top:12px">Guardar</button></form>${posId ? `<div class="btns"><button class="btn red" data-act="posBorrar" data-inv="${esc(invId)}" data-id="${esc(posId)}" data-confirm="1">Eliminar</button></div>` : ''}`);
+}
+async function leerPortafolio(invId, files) {
+  if (!files.length) return;
+  const todas = new Map(); let fecha = '';
+  try {
+    const w = await ocr();
+    await w.setParameters({ tessedit_pageseg_mode: '3', tessedit_char_whitelist: '' });
+    for (const [k, f] of files.entries()) {
+      toast(`Leyendo captura ${k + 1} de ${files.length}…`);
+      const img = await cargarImg(f), { data } = await w.recognize(lienzo(img, 2000, false));
+      const r = F.parsePortafolio(data.text || ''); if (r.fecha) fecha = r.fecha;
+      for (const p of r.pos) todas.set(F.tickerKey(p.ticker), p);
+    }
+  } catch (e) { toast('No pude leer las capturas. Revisa tu conexión la primera vez o agrega las acciones a mano.'); return; }
+  const lista = [...todas.values()];
+  if (!lista.length) { toast('No encontré acciones en esas capturas. Agrégalas a mano con "Agregar".'); return; }
+  window._posImp = { invId, lista, fecha: fecha || F.HOY() };
+  const i = F.S.inversiones.find(x => x.id === invId), faltan = (i.posiciones || []).filter(p => !todas.has(F.tickerKey(p.ticker)));
+  abrir(`<h2>Revisa tus acciones</h2><p class="small mute" style="margin-top:0">Leí ${lista.length} posiciones por ${$m(lista.reduce((s, p) => s + p.valor, 0))}. Corrige lo que haga falta.</p>
+    <form data-form="posImp">${lista.map((p, k) => `<div class="card" style="padding:10px 12px;margin:8px 0"><label class="check" style="margin:0 0 6px"><input type="checkbox" name="u_${k}" checked> <b>Usar</b></label>
+      <div class="grid2"><div><label class="f" for="it${k}">Emisora</label><input type="text" id="it${k}" name="t_${k}" value="${esc(p.ticker)}"></div><div><label class="f" for="ic${k}">Títulos</label><input type="number" inputmode="decimal" step="any" id="ic${k}" name="c_${k}" value="${esc(p.cantidad)}"></div></div>
+      <label class="f" for="iv${k}">Valor total</label><input type="number" inputmode="decimal" step="0.01" id="iv${k}" name="v_${k}" value="${esc(p.valor)}"><input type="hidden" name="n_${k}" value="${esc(p.nombre)}"></div>`).join('')}
+    ${faltan.length ? `<label class="check"><input type="checkbox" name="quitar"> Quitar las que no aparecen en las capturas (${faltan.map(p => esc(p.ticker)).join(', ')})</label>` : ''}
+    <button class="btn pri full" style="margin-top:8px">Guardar acciones</button></form>`);
+}
 
 /* ---------- Importar estado de cuenta ---------- */
 let IMP = null;
@@ -877,6 +922,8 @@ const ACT = {
   nuevo: d => nuevo(d.cuenta ? { cuenta: d.cuenta } : {}), ajustes, cerrar,
   tab: d => go(d.t), sub: d => { sub[d.k] = d.v; render(); }, per: d => { per = d.v; render(); },
   todos: () => { const s = abrir(`<h2>Movimientos</h2><input type="search" id="buscar" placeholder="Buscar por nota, categoría o monto"><div class="card" style="padding-block:4px"><div class="lista" id="lt"></div></div>`); const pinta = q => { const n = F.norm(q); $('#lt', s).innerHTML = ordenMov().filter(t => !n || F.norm(`${t.nota} ${F.catN(t.cat)} ${t.monto}`).includes(n)).slice(0, 200).map(movItem).join('') || '<div class="empty">Sin resultados</div>'; }; pinta(''); $('#buscar', s).oninput = e => pinta(e.target.value); },
+  posEditar: d => formPos(d.inv, d.id),
+  posBorrar: d => { const i = F.S.inversiones.find(x => x.id === d.inv); i.posiciones = (i.posiciones || []).filter(p => p.id !== d.id); cambio(); formSimple('inversion', d.inv); toast('Acción eliminada'); },
   invAportar: d => { const deb = F.S.cuentas.find(a => a.tipo === 'debito'); nuevo({ tipo: 'transfer', cuenta: deb ? deb.id : '', destino: 'inv:' + d.id }); },
   invRetirar: d => { const deb = F.S.cuentas.find(a => a.tipo === 'debito'); nuevo({ tipo: 'transfer', cuenta: 'inv:' + d.id, destino: deb ? deb.id : '' }); },
   editMov: d => { volverCuenta = null; formMov(d.id); }, movCuenta: d => verMovCuenta(d.id), movDeCuenta: d => { volverCuenta = d.cuenta; formMov(d.id); }, cuenta: d => formCuenta(d.id), nuevaCuenta: d => formCuenta(null, d.tipo),
@@ -942,7 +989,7 @@ const FORM = {
   simple: (fd, f) => {
     const S = F.S, kind = f.dataset.kind, k = ARR[kind], id = f.dataset.id; let x = id ? S[k].find(y => y.id === id) : null;
     const nuevoObj = !x; if (!x) { x = { id: F.uid() }; S[k].push(x); }
-    for (const [key, v] of fd.entries()) { if (key === 'dir' || key === 'registrar' || key === 'origen') continue; x[key] = key === 'valorReal' ? (v === '' ? '' : num(v)) : ['objetivo', 'ahorrado', 'monto', 'tasa', 'precio', 'total', 'meses'].includes(key) ? num(v) : v; }
+    for (const [key, v] of fd.entries()) { if (key === 'dir' || key === 'registrar' || key === 'origen') continue; x[key] = key === 'valorReal' ? (v === '' ? '' : num(v)) : key === 'efectivo' ? (v === '' ? '' : num(v)) : ['objetivo', 'ahorrado', 'monto', 'tasa', 'precio', 'total', 'meses'].includes(key) ? num(v) : v; }
     if (kind === 'recordatorio') x.mensual = !!fd.get('mensual');
     if (kind === 'comp') x.monto = Math.abs(x.monto) * (+fd.get('dir') || 1);
     if (kind === 'deseo' && nuevoObj) x.fecha = new Date().toISOString();
@@ -954,6 +1001,24 @@ const FORM = {
     }
     if (kind === 'msi') { if (!x.inicio) x.inicio = F.HOY().slice(0, 7); if (nuevoObj && fd.get('registrar') && x.cuenta) S.mov.push({ id: F.uid(), fecha: x.inicio === F.HOY().slice(0, 7) ? F.HOY() : x.inicio + '-01', tipo: 'gasto', monto: x.total, cat: F.categorizar(x.desc, 'gasto') === 'otros' ? 'compras' : F.categorizar(x.desc, 'gasto'), cuenta: x.cuenta, nota: `${x.desc} a ${x.meses} MSI`, msi: x.id }); }
     cerrar(); cambio(); toast('Guardado');
+  },
+  pos: (fd, f) => {
+    const i = F.S.inversiones.find(x => x.id === f.dataset.inv); i.posiciones = i.posiciones || [];
+    let p = f.dataset.id ? i.posiciones.find(x => x.id === f.dataset.id) : null; if (!p) { p = { id: F.uid() }; i.posiciones.push(p); }
+    Object.assign(p, { ticker: String(fd.get('ticker')).trim().toUpperCase(), nombre: String(fd.get('nombre') || '').trim(), cantidad: num(fd.get('cantidad')), valor: num(fd.get('valor')), costo: fd.get('costo') === '' ? '' : num(fd.get('costo')) });
+    i.fechaPos = F.HOY(); cambio(); formSimple('inversion', i.id); toast('Acción guardada');
+  },
+  posImp: fd => {
+    const P = window._posImp; if (!P) return; const i = F.S.inversiones.find(x => x.id === P.invId); i.posiciones = i.posiciones || [];
+    const vistos = new Set();
+    P.lista.forEach((_, k) => {
+      if (!fd.get('u_' + k)) return;
+      const ticker = String(fd.get('t_' + k) || '').trim().toUpperCase(), key = F.tickerKey(ticker); if (!key) return; vistos.add(key);
+      let p = i.posiciones.find(x => F.tickerKey(x.ticker) === key); if (!p) { p = { id: F.uid(), costo: '' }; i.posiciones.push(p); }
+      Object.assign(p, { ticker, cantidad: num(fd.get('c_' + k)), valor: num(fd.get('v_' + k)), nombre: p.nombre || fd.get('n_' + k) || '' });
+    });
+    if (fd.get('quitar')) i.posiciones = i.posiciones.filter(p => vistos.has(F.tickerKey(p.ticker)));
+    i.fechaPos = P.fecha; window._posImp = null; cambio(); formSimple('inversion', i.id); toast(`${vistos.size} acciones actualizadas`);
   },
   aportar: (fd, f) => { const m = F.S.metas.find(x => x.id === f.dataset.id), v = num(fd.get('monto')); if (!(v > 0)) return; m.ahorrado = (+m.ahorrado || 0) + v; const c = fd.get('cuenta'), d = fd.get('destino'); if (c && d && c !== d) F.S.mov.push({ id: F.uid(), fecha: F.HOY(), tipo: 'transfer', monto: v, cuenta: c, destino: d, nota: 'Aporte a ' + m.nombre }); cerrar(); cambio(); toast(`Aportaste ${$0(v)} a ${m.nombre}`); },
   sim: fd => { window._sim = { precio: num(fd.get('precio')) || 0, meses: +fd.get('meses') || 0, cuenta: fd.get('cuenta') }; render(); },
