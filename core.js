@@ -208,6 +208,7 @@ const TEMP = [
 ];
 function eventos(d1, d2) {
   const ev = []; const sal = saldos();
+  const pag = new Set(); for (const t of S.mov) { if (t.rec) pag.add('r' + t.rec + '|' + (t.recF || t.fecha)); if (t.recd) pag.add('d' + t.recd + '|' + t.recF); }
   const d = pd(d1), e = pd(d2); let g = 0;
   while (d <= e && g++ < 800) {
     const y = d.getFullYear(), m = d.getMonth(), dd = d.getDate(), f = iso(d);
@@ -221,14 +222,15 @@ function eventos(d1, d2) {
     }
     for (const x of S.recordatorios) {
       const xd = pd(x.fecha);
-      if (x.fecha === f || (x.mensual && xd <= d && dd === clampDia(y, m, xd.getDate()))) ev.push({ f, t: 'rec', n: x.titulo, monto: +x.monto || 0, sale: +x.monto > 0, ref: x.id, fuente: 'recordatorio' });
+      if (x.fecha === f || (x.mensual && xd <= d && dd === clampDia(y, m, xd.getDate()))) { const pg = pag.has('d' + x.id + '|' + f); ev.push({ f, t: 'rec', n: x.titulo, monto: +x.monto || 0, sale: +x.monto > 0 && !pg, pagado: pg, ref: x.id, fuente: 'recordatorio' }); }
     }
     for (const t of TEMP) if (t.m === m && t.d === dd) ev.push({ f, t: 'temp', n: t.n, monto: 0, sale: false, fuente: 'temp' });
     d.setDate(dd + 1);
   }
   for (const r of S.rec) for (const f of ocurr(r, d1, d2)) {
     const c = cta(r.cuenta);
-    ev.push({ f, t: r.tipo === 'ingreso' ? 'ingreso' : (r.sus ? 'sus' : 'fijo'), n: r.nombre, monto: +r.monto, sale: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito'), ref: r.id, fuente: 'rec', enTarjeta: c && c.tipo === 'credito' });
+    const pg = pag.has('r' + r.id + '|' + f);
+    ev.push({ f, t: r.tipo === 'ingreso' ? 'ingreso' : (r.sus ? 'sus' : 'fijo'), n: r.nombre, monto: +r.monto, sale: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito') && !pg, pagado: pg, ref: r.id, fuente: 'rec', enTarjeta: c && c.tipo === 'credito' });
   }
   for (const c of S.compartidos) if (!c.pagado && c.fecha && c.fecha >= d1 && c.fecha <= d2) ev.push({ f: c.fecha, t: c.monto > 0 ? 'cobro' : 'pago', n: (c.monto > 0 ? 'Cobrar a ' : 'Pagar a ') + c.persona, monto: Math.abs(c.monto), sale: c.monto < 0, ref: c.id, fuente: 'comp' });
   return ev.sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0);
@@ -268,7 +270,7 @@ function quincenas(y, m) {
   return { iq, sq, r, pesada, sug };
 }
 function proxNomina() {
-  const e = eventos(addD(HOY(), 1), addD(HOY(), 45)).find(x => x.t === 'ingreso');
+  const e = eventos(addD(HOY(), 1), addD(HOY(), 45)).find(x => x.t === 'ingreso' && !x.pagado);
   if (e) return e.f;
   const dn = (S.ajustes.diasNomina || []).map(Number).filter(Boolean);
   for (let i = 1; i <= 40 && dn.length; i++) { const f = addD(HOY(), i), d = pd(f); if (dn.some(x => clampDia(d.getFullYear(), d.getMonth(), x) === d.getDate())) return f; }
@@ -375,7 +377,7 @@ function reporte(k) {
   for (const p of pm) if (p.p >= 1) H.push({ nivel: 'alerta', txt: `Te pasaste del presupuesto de ${catN(p.c)}: ${$0(p.g)} de ${$0(p.lim)}.` });
   // Plan para los próximos días
   const dias = Math.min(n, 15), gd = gastoDiario();
-  const prox = eventos(addD(d2, 1), addD(d2, dias)).filter(e => e.sale);
+  const prox = eventos(d2, addD(d2, dias)).filter(e => e.sale && !e.pagado);
   if (prox.length) plan.push(`En los próximos ${dias} días tienes ${prox.length} pagos por ${$0(prox.reduce((s, e) => s + e.monto, 0))}: ${prox.slice(0, 4).map(e => `${e.n} (${fCorta(e.f)}, ${$0(e.monto)})`).join('; ')}.`);
   if (S.cuentas.some(a => a.tipo === 'debito')) plan.push(gd.diario > 0 ? `Para llegar a tu próxima nómina (${fLarga(gd.prox)}) puedes gastar hasta ${$0(gd.diario)} al día, ya descontando ${$0(gd.comp)} de pagos.` : `Tus pagos antes de la próxima nómina (${$0(gd.comp)}) superan tu saldo en débito. Prioriza tarjetas y préstamos; pospón gastos variables.`);
   if (horm.length >= 4) plan.push(`Pon un tope de ${$0(Math.max(100, hT * factor / 4 * .6))} por semana para antojos y cafés; ahorrarías unos ${$0(hT * factor * .4)} al mes.`);

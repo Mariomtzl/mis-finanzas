@@ -81,7 +81,8 @@ function movItem(t) {
 }
 const EVC = { pago: 'Pago', corte: 'Corte', ingreso: 'Ingreso', sus: 'Suscripción', fijo: 'Gasto fijo', rec: 'Recordatorio', temp: 'Temporada', cobro: 'Cobro' };
 function evItem(e, conIcs = false, i = 0) {
-  return `<div class="item"><span class="dot ev-${e.t}" style="width:12px;height:12px;border-radius:6px"></span><span class="t"><b>${esc(e.n)}</b><span>${EVC[e.t]} · ${F.fLarga(e.f)}${e.enTarjeta ? ' · se carga a tarjeta' : ''}</span></span>${e.monto ? `<b class="num ${e.t === 'ingreso' || e.t === 'cobro' ? 'pos' : ''}">${$0(e.monto)}</b>` : ''}${conIcs ? `<button class="iconbtn" data-act="icsUno" data-i="${i}" aria-label="Agregar a mi calendario">${ico('cal')}</button>` : ''}</div>`;
+  const pagable = (e.fuente === 'rec' || e.fuente === 'recordatorio') && e.monto > 0;
+  return `<div class="item" style="${e.pagado ? 'opacity:.6' : ''}"><span class="dot ev-${e.t}" style="width:12px;height:12px;border-radius:6px"></span><span class="t"><b>${esc(e.n)}</b><span>${EVC[e.t]} · ${F.fLarga(e.f)}${e.enTarjeta ? ' · se carga a tarjeta' : ''}${e.pagado ? ` · <span class="pos">✓ ${e.t === 'ingreso' ? 'Cobrado' : 'Pagado'}</span>` : ''}</span></span>${e.monto ? `<b class="num ${e.t === 'ingreso' || e.t === 'cobro' ? 'pos' : ''}">${$0(e.monto)}</b>` : ''}${pagable && !e.pagado ? `<button class="chip" data-act="pagarEv" data-fuente="${e.fuente}" data-ref="${esc(e.ref)}" data-f="${e.f}">${e.t === 'ingreso' ? 'Cobrar' : 'Pagar'}</button>` : ''}${conIcs ? `<button class="iconbtn" data-act="icsUno" data-i="${i}" aria-label="Agregar a mi calendario">${ico('cal')}</button>` : ''}</div>`;
 }
 function ring(v, max = 100, color = 'var(--ink)') {
   const r = 38, c = 2 * Math.PI * r, p = F.clamp(v / max, 0, 1);
@@ -110,7 +111,7 @@ VIEWS.inicio = () => {
     ${barras([{ l: 'Entró', v: mes.ing, c: 'var(--pos)' }, { l: 'Salió', v: mes.gas, c: 'var(--acc)' }, { l: 'Intereses', v: mes.int, c: '#7a1f12' }], mx)}
     <p class="xs mute" style="margin:10px 0 0">Lo que entra − lo que sale − intereses. Pagos de tarjeta y transferencias no cuentan como gasto.</p></div>`;
   const sat = F.saturacion(hoy, F.addD(hoy, 13)), smx = Math.max(1, ...Object.values(sat.dias).map(x => x.m));
-  const prox = sat.ev.filter(e => e.sale || e.t === 'ingreso').slice(0, 3);
+  const prox = sat.ev.filter(e => !e.pagado && (e.sale || e.t === 'ingreso' || (e.fuente === 'rec' && e.monto > 0))).slice(0, 3);
   h += `<div class="card"><div class="sec" style="margin:0"><h2>Próximos 14 días</h2><button class="chip" data-act="tab" data-t="deudas">Calendario</button></div>
     <div class="strip" aria-label="Pagos por día">${Array.from({ length: 14 }, (_, i) => { const f = F.addD(hoy, i), x = sat.dias[f]; return `<div class="${x ? 'l' + x.nivel : ''} ${i ? '' : 'hoy'}" title="${x ? esc($0(x.m)) : ''}"><i style="height:${x ? 12 + x.m / smx * 82 : 3}%"></i><span>${F.pd(f).getDate()}</span></div>`; }).join('')}</div>
     <div class="legend"><span><i style="background:var(--pos)"></i>ligero</span><span><i style="background:var(--warn)"></i>medio</span><span><i style="background:var(--acc)"></i>pesado</span></div>
@@ -179,8 +180,10 @@ VIEWS.deudas = () => {
   h += `<div class="btns"><button class="btn pri" data-act="icsTodo">${ico('cal')} Agregar todo a mi calendario</button></div><p class="xs mute">Crea un archivo .ics con tus cortes, pagos, nómina y recordatorios (repetidos cada mes y con aviso un día antes y el mismo día a las 9:00). En iPhone se abre con Calendario.</p>`;
   const rec = S.rec.slice().sort((a, b) => b.monto - a.monto), sus = rec.filter(r => r.sus), susM = sus.reduce((s, r) => s + F.mensualizar(r), 0);
   const FR = { mensual: 'cada mes', quincenal: 'cada quincena', semanal: 'cada semana', anual: 'cada año' };
-  h += `<div class="sec"><h2>Recurrentes y suscripciones</h2><button class="chip" data-act="recurrente">${ico('plus')} Nuevo</button></div><div class="card" style="padding-block:4px">${rec.length ? `<div class="lista">${rec.map(r => `<button class="item" data-act="recurrente" data-id="${esc(r.id)}"><span class="dot" style="background:${(F.CAT[r.cat] || F.CAT.otros).c}">${ico((F.CAT[r.cat] || F.CAT.otros).i)}</span><span class="t"><b>${esc(r.nombre)}${r.sus ? ' <span class="pill p-w">suscripción</span>' : ''}</b><span>${FR[r.freq]} · ${r.freq === 'semanal' ? F.DIAS[r.dow] : 'día ' + esc(r.dia) + (r.freq === 'quincenal' ? ' y ' + esc(r.dia2) : '')}${r.auto ? ' · se registra solo' : ''}</span></span><b class="num ${r.tipo === 'ingreso' ? 'pos' : ''}">${r.tipo === 'ingreso' ? '+' : ''}${$0(r.monto)}</b></button>`).join('')}</div>${sus.length ? `<div class="kv small" style="border-top:1px solid var(--line);padding-top:10px"><span>Suscripciones</span><b>${$0(susM)}/mes · ${$0(susM * 12)}/año</b></div>` : ''}` : '<div class="empty small">Agrega tu nómina, renta, servicios y suscripciones. Se registran solos en su fecha.</div>'}</div>`;
-  const p30 = F.eventos(F.addD(hoy, 1), F.addD(hoy, 30)).filter(e => e.monto > 0);
+  h += `<div class="sec"><h2>Recurrentes y suscripciones</h2><button class="chip" data-act="recurrente">${ico('plus')} Nuevo</button></div><div class="card" style="padding-block:4px">${rec.length ? `<div class="lista">${rec.map(r => `<button class="item" data-act="recurrente" data-id="${esc(r.id)}"><span class="dot" style="background:${(F.CAT[r.cat] || F.CAT.otros).c}">${ico((F.CAT[r.cat] || F.CAT.otros).i)}</span><span class="t"><b>${esc(r.nombre)}${r.sus ? ' <span class="pill p-w">suscripción</span>' : ''}</b><span>${FR[r.freq]} · ${r.freq === 'semanal' ? F.DIAS[r.dow] : 'día ' + esc(r.dia) + (r.freq === 'quincenal' ? ' y ' + esc(r.dia2) : '')}${r.auto ? ' · se registra solo' : ''}${(() => { const ev = F.eventos(F.mesIni(), F.mesFin()).filter(e => e.fuente === 'rec' && e.ref === r.id); if (!ev.length) return ''; const np = ev.find(e => !e.pagado); return np ? ` · <span class="warn">pendiente día ${F.pd(np.f).getDate()}</span>` : ` · <span class="pos">${r.tipo === 'ingreso' ? 'cobrado' : 'pagado'} este mes ✓</span>`; })()}</span></span><b class="num ${r.tipo === 'ingreso' ? 'pos' : ''}">${r.tipo === 'ingreso' ? '+' : ''}${$0(r.monto)}</b></button>`).join('')}</div>${sus.length ? `<div class="kv small" style="border-top:1px solid var(--line);padding-top:10px"><span>Suscripciones</span><b>${$0(susM)}/mes · ${$0(susM * 12)}/año</b></div>` : ''}` : '<div class="empty small">Agrega tu nómina, renta, servicios y suscripciones. Se registran solos en su fecha.</div>'}</div>`;
+  const p30 = F.eventos(F.addD(hoy, 1), F.addD(hoy, 30)).filter(e => e.monto > 0 && !e.pagado);
+  const pend = F.eventos(F.mesIni(), hoy).filter(e => (e.fuente === 'rec' || e.fuente === 'recordatorio') && e.monto > 0 && !e.pagado);
+  if (pend.length) h += `<div class="sec"><h2>Pendientes de este mes</h2></div><div class="card" style="padding-block:4px"><div class="lista">${pend.map(e => evItem(e)).join('')}</div></div>`;
   h += `<div class="sec"><h2>Próximos 30 días</h2></div><div class="card" style="padding-block:4px">${p30.length ? `<div class="lista">${p30.map(e => evItem(e)).join('')}</div>` : '<div class="empty small">Sin movimientos programados.</div>'}</div>`;
   return h;
 };
@@ -401,6 +404,7 @@ function guardarQA(cat, o = {}) {
   let tipo = q.tipo; if (tipo === 'gasto' && cat === 'intereses') tipo = 'interes';
   const t = { id: F.uid(), fecha: q.fecha || F.HOY(), tipo, monto, cat, cuenta: q.cuenta || '', nota: String(q.nota || '').trim() }, extra = [];
   if (q.ded && tipo !== 'ingreso') t.ded = true;
+  if (q.link) Object.assign(t, q.link);
   const ac = F.cta(t.cuenta);
   if (+q.msi > 0 && ac && ac.tipo === 'credito' && tipo === 'gasto') { const m = { id: F.uid(), cuenta: ac.id, desc: t.nota || F.catN(cat), total: monto, meses: +q.msi, inicio: t.fecha.slice(0, 7) }; S.msi.push(m); t.msi = m.id; extra.push(['msi', m.id]); }
   if (q.comp && +q.compMonto > 0) { const c = { id: F.uid(), persona: q.comp.trim(), monto: +q.compMonto, concepto: t.nota || F.catN(cat), fecha: F.addD(F.HOY(), 7) }; S.compartidos.push(c); extra.push(['compartidos', c.id]); }
@@ -928,6 +932,12 @@ const ACT = {
   nuevo: d => nuevo(d.cuenta ? { cuenta: d.cuenta } : {}), ajustes, cerrar,
   tab: d => go(d.t), sub: d => { sub[d.k] = d.v; render(); }, per: d => { per = d.v; render(); },
   todos: () => { const s = abrir(`<h2>Movimientos</h2><input type="search" id="buscar" placeholder="Buscar por nota, categoría o monto"><div class="card" style="padding-block:4px"><div class="lista" id="lt"></div></div>`); const pinta = q => { const n = F.norm(q); $('#lt', s).innerHTML = ordenMov().filter(t => !n || F.norm(`${t.nota} ${F.catN(t.cat)} ${t.monto}`).includes(n)).slice(0, 200).map(movItem).join('') || '<div class="empty">Sin resultados</div>'; }; pinta(''); $('#buscar', s).oninput = e => pinta(e.target.value); },
+  pagarEv: d => {
+    const S = F.S;
+    if (d.fuente === 'rec') { const r = S.rec.find(x => x.id === d.ref); if (!r) return; nuevo({ tipo: r.tipo, monto: String(r.monto), nota: r.nombre, sug: r.cat, ...(F.cta(r.cuenta) ? { cuenta: r.cuenta } : {}), link: { rec: r.id, recF: d.f } }); }
+    else { const x = S.recordatorios.find(y => y.id === d.ref); if (!x) return; nuevo({ tipo: 'gasto', monto: String(x.monto), nota: x.titulo, sug: F.categorizar(x.titulo, 'gasto'), link: { recd: x.id, recF: d.f } }); }
+    toast('Revisa monto y cuenta, y toca la categoría marcada para guardar.');
+  },
   posEditar: d => formPos(d.inv, d.id),
   vivoCierre: d => { const i = F.S.inversiones.find(x => x.id === d.inv), v = i.vivo; if (!v) return; i.posiciones = i.posiciones || [];
     for (const q of v.pos) { const key = F.tickerKey(q.ticker); let p = i.posiciones.find(x => F.tickerKey(x.ticker) === key); if (!p) { p = { id: F.uid(), costo: '' }; i.posiciones.push(p); } Object.assign(p, { ticker: q.ticker, cantidad: q.cantidad, valor: q.valor, nombre: p.nombre || q.nombre }); }
