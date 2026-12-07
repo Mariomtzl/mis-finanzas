@@ -143,7 +143,13 @@ function mesesAtras(n) { const r = []; for (let i = n; i >= 1; i--) { const s = 
 function promMensual(n = 3) {
   const ms = mesesAtras(n).map(([a, b]) => sumas(movRango(a, b)));
   const con = ms.filter(x => x.ing || x.gas);
-  if (!con.length) { const s = sumas(movRango(mesIni(), HOY())); const f = pd(HOY()).getDate() / diasMes(new Date().getFullYear(), new Date().getMonth()); return { ing: s.ing / Math.max(f, .25), gas: (s.gas + s.int) / Math.max(f, .25) }; }
+  if (!con.length) {
+    // Sin meses cerrados: no extrapolar el mes en curso (al inicio del mes lo multiplicaría ×4).
+    const s = sumas(movRango(mesIni(), HOY()));
+    const fijos = S.rec.filter(x => x.tipo === 'gasto').reduce((a, x) => a + mensualizar(x), 0);
+    const ingR = +S.ajustes.ingresoMensual > 0 ? +S.ajustes.ingresoMensual : S.rec.filter(x => x.tipo === 'ingreso').reduce((a, x) => a + mensualizar(x), 0);
+    return { ing: ingR || s.ing, gas: fijos || (s.gas + s.int) };
+  }
   return { ing: con.reduce((x, y) => x + y.ing, 0) / con.length, gas: con.reduce((x, y) => x + y.gas + y.int, 0) / con.length };
 }
 const mensualizar = r => r.freq === 'quincenal' ? 2 * r.monto : r.freq === 'semanal' ? r.monto * 52 / 12 : r.freq === 'anual' ? r.monto / 12 : +r.monto;
@@ -277,10 +283,11 @@ function proxNomina() {
   for (let i = 1; i <= 40 && dn.length; i++) { const f = addD(HOY(), i), d = pd(f); if (dn.some(x => clampDia(d.getFullYear(), d.getMonth(), x) === d.getDate())) return f; }
   return mesFin();
 }
+const esFondo = a => !!a && a.tipo === 'debito' && /emergencia/i.test(a.nombre || '');
 function gastoDiario() {
   const prox = proxNomina(), hoy = HOY(), dias = Math.max(1, difDias(hoy, prox));
   const comp = eventos(hoy, addD(prox, -1)).filter(e => e.sale).reduce((s, e) => s + e.monto, 0);
-  const deb = totales().deb;
+  const s = saldos(), deb = S.cuentas.filter(a => a.tipo === 'debito' && !esFondo(a)).reduce((x, a) => x + (s[a.id] || 0), 0);
   return { prox, dias, comp, deb, libre: deb - comp, diario: (deb - comp) / dias };
 }
 
@@ -312,7 +319,8 @@ function salud() {
   const util = t.lim ? t.cred / t.lim : 0;
   const pagos = deudas().reduce((s, d) => s + d.min, 0), dti = ing ? pagos / ing : 1;
   const fondoMeta = S.metas.filter(x => /emergencia/i.test(x.nombre)).reduce((s, x) => s + (+x.ahorrado || 0), 0);
-  const fondo = fondoMeta || Math.max(0, t.deb);
+  const sl = saldos(), fondoCtas = S.cuentas.filter(esFondo).reduce((x, a) => x + (sl[a.id] || 0), 0);
+  const fondo = fondoMeta || fondoCtas || Math.max(0, t.deb);
   const meses = m.gas ? fondo / m.gas : 0;
   const c = [
     { k: 'Ahorro', v: clamp(tasa / .2, 0, 1) * 25, d: `Ahorras ${pct(tasa)} de tu ingreso`, a: 'Aparta al menos 10% el día de tu nómina, antes de gastar.' },
@@ -599,5 +607,5 @@ function ejemplo() {
   return S;
 }
 
-return { esDeuda, mercado, fijarCierre, variacion, parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
+return { esDeuda, esFondo, mercado, fijarCierre, variacion, parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
 })();
