@@ -121,6 +121,7 @@ VIEWS.inicio = () => {
     <div class="rows" style="margin-top:12px">${sd.c.map(c => `<div class="brow"><span>${c.k}</span><div class="bar"><i style="width:${c.v / 25 * 100}%;background:${colorScore(c.v * 4)}"></i></div><b class="num">${Math.round(c.v)}/25</b></div>`).join('')}</div>
     ${sd.acciones.length ? `<ul class="small" style="margin:12px 0 0;padding-left:18px">${sd.acciones.map(a => `<li>${esc(a.a)} <span class="mute">(${esc(a.d)})</span></li>`).join('')}</ul>` : ''}</div>`;
   const av = [];
+  for (const { t, r } of recMalos()) av.push(`Tu <b>${esc(r.nombre)}</b> se registró el ${F.fCorta(t.fecha)}, pero no cae en esa fecha. <button class="chip" data-act="quitarRecMal" data-id="${esc(t.id)}">Quitar</button>`);
   for (const p of F.presupMes()) if (p.p >= .8) av.push(`<b>${esc(F.catN(p.c))}</b>: llevas ${$0(p.g)} de ${$0(p.lim)} (${pct(p.p)}) del presupuesto.`);
   for (const e of F.eventos(hoy, F.addD(hoy, 3)).filter(e => e.sale)) av.push(`<b>${esc(e.n)}</b> ${e.f === hoy ? 'hoy' : F.fLarga(e.f)}: ${$0(e.monto)}.`);
   for (const d of S.deseos) if (Date.now() - new Date(d.fecha) >= 72 * 36e5) av.push(`Pasaron 72 h desde que quisiste <b>${esc(d.nombre)}</b>. ¿Todavía lo quieres?`);
@@ -576,6 +577,11 @@ function formMov(id) {
     ${t.tipo !== 'ingreso' && t.tipo !== 'transfer' ? `<label class="check"><input type="checkbox" name="ded" ${t.ded ? 'checked' : ''}> Deducible (SAT)</label>` : ''}
     <button class="btn pri full" style="margin-top:12px">Guardar cambios</button></form><div class="btns"><button class="btn red" data-act="borrarMov" data-id="${esc(id)}" data-confirm="1">Eliminar</button><button class="btn" data-act="cerrar">Cancelar</button></div>`);
 }
+function recMalos(rid) {
+  const out = [];
+  for (const t of F.S.mov) { if (!t.rec || (rid && t.rec !== rid)) continue; const r = F.S.rec.find(x => x.id === t.rec); const f = t.recF || t.fecha; if (r && !F.ocurr(r, f, f).length) out.push({ t, r }); }
+  return out;
+}
 function formRec(id) {
   const r = id ? F.S.rec.find(x => x.id === id) : { tipo: 'gasto', freq: 'mensual', dia: new Date().getDate(), dia2: 30, dow: 1, mes: 1, auto: true, cat: 'servicios', cuenta: F.S.ajustes.ultimaCuenta };
   const t = r.tipo;
@@ -589,6 +595,7 @@ function formRec(id) {
     <div><label class="f" for="rMe">Mes (anual)</label><select id="rMe" name="mes">${F.MESES.map((m, i) => opt(i + 1, m, r.mes)).join('')}</select></div></div>
     ${t === 'gasto' ? `<label class="check"><input type="checkbox" name="sus" ${r.sus ? 'checked' : ''}> Es una suscripción</label>` : ''}
     <label class="check"><input type="checkbox" name="auto" ${r.auto ? 'checked' : ''}> Registrarlo solo en su fecha</label>
+    ${id ? recMalos(id).map(({ t }) => `<div class="find aviso"><span class="mk"></span><span class="small">Se registró el ${F.fCorta(t.fecha)} por ${$0(t.monto)} fuera de su fecha. <button type="button" class="chip" data-act="quitarRecMal" data-id="${esc(t.id)}">Quitar</button></span></div>`).join('') : ''}
     <button class="btn pri full" style="margin-top:6px">Guardar</button></form>${id ? `<div class="btns"><button class="btn red" data-act="borrarRec" data-id="${esc(id)}" data-confirm="1">Eliminar</button></div>` : ''}`);
 }
 function formSimple(kind, id) {
@@ -946,6 +953,7 @@ const ACT = {
   invAportar: d => { const deb = F.S.cuentas.find(a => a.tipo === 'debito'); nuevo({ tipo: 'transfer', cuenta: deb ? deb.id : '', destino: 'inv:' + d.id }); },
   invRetirar: d => { const deb = F.S.cuentas.find(a => a.tipo === 'debito'); nuevo({ tipo: 'transfer', cuenta: 'inv:' + d.id, destino: deb ? deb.id : '' }); },
   editMov: d => { volverCuenta = null; formMov(d.id); }, movCuenta: d => verMovCuenta(d.id), movDeCuenta: d => { volverCuenta = d.cuenta; formMov(d.id); }, cuenta: d => formCuenta(d.id), nuevaCuenta: d => formCuenta(null, d.tipo),
+  quitarRecMal: d => { const S = F.S, t = S.mov.find(x => x.id === d.id); if (!t) return; S.mov = S.mov.filter(x => x.id !== d.id); cerrar(); cambio(); toast('Registro quitado', () => { F.S.mov.push(t); cambio(); }); },
   borrarMov: d => { const S = F.S, t = S.mov.find(x => x.id === d.id); S.mov = S.mov.filter(x => x.id !== d.id); if (t && t.msi) S.msi = S.msi.filter(x => x.id !== t.msi); cerrar(); cambio(); toast('Movimiento eliminado', () => { F.S.mov.push(t); cambio(); }); if (volverCuenta) { const c = volverCuenta; volverCuenta = null; verMovCuenta(c); } },
   borrarCuenta: d => { const S = F.S; S.cuentas = S.cuentas.filter(a => a.id !== d.id); S.mov = S.mov.filter(t => t.cuenta !== d.id && t.destino !== d.id); S.msi = S.msi.filter(x => x.cuenta !== d.id); cerrar(); cambio(); toast('Cuenta eliminada'); },
   pagar: d => { const a = F.cta(d.id); const deb = F.S.cuentas.find(x => x.tipo === 'debito'); nuevo({ tipo: 'transfer', destino: d.id, cuenta: deb ? deb.id : '', monto: a ? String(Math.round((a.tipo === 'credito' ? F.pagoNoInt(a) : +a.pagoMensual || 0) * 100) / 100 || '') : '' }); },
@@ -1001,9 +1009,9 @@ const FORM = {
   },
   rec: (fd, f) => {
     const S = F.S, id = f.dataset.id; let r = id ? S.rec.find(x => x.id === id) : null;
-    if (!r) { r = { id: F.uid(), ultimo: F.addD(F.HOY(), -1) }; S.rec.push(r); }
+    if (!r) { r = { id: F.uid(), ultimo: F.HOY() }; S.rec.push(r); }
     Object.assign(r, { tipo: fd.get('tipo'), nombre: String(fd.get('nombre')).trim(), monto: num(fd.get('monto')), cat: fd.get('cat'), cuenta: fd.get('cuenta'), freq: fd.get('freq'), dia: +fd.get('dia') || 1, dia2: +fd.get('dia2') || 30, dow: +fd.get('dow'), mes: +fd.get('mes'), sus: !!fd.get('sus'), auto: !!fd.get('auto') });
-    const n = F.procesarRec(); cerrar(); cambio(); toast(n ? `Guardado y registrado ${n} vez hoy` : 'Recurrente guardado');
+    const n = F.procesarRec(), sig = F.ocurr(r, F.addD(F.HOY(), 1), F.addD(F.HOY(), 400))[0]; cerrar(); cambio(); toast(n ? `Guardado y registrado ${n} vez hoy` : `Recurrente guardado${sig ? (r.auto ? ' · se registra el ' : ' · próximo: ') + F.fCorta(sig) : ''}`);
   },
   simple: (fd, f) => {
     const S = F.S, kind = f.dataset.kind, k = ARR[kind], id = f.dataset.id; let x = id ? S[k].find(y => y.id === id) : null;
