@@ -168,9 +168,11 @@ function msiInfo(x) {
   return { mensual, pagadas, rest, pendiente: rest * mensual, fin: addM(x.inicio + '-01', x.meses) };
 }
 const msiDe = id => S.msi.filter(x => x.cuenta === id && msiInfo(x).rest > 0);
-function pagoNoInt(a) { const s = saldos()[a.id] || 0; const fut = msiDe(a.id).reduce((t, x) => { const i = msiInfo(x); return t + Math.max(0, i.rest - 1) * i.mensual; }, 0); return Math.max(0, s - fut); }
+// Si el saldo capturado es menor que lo pendiente de MSI, el banco no lo incluye: se suma.
+function saldoTC(a) { const s = saldos()[a.id] || 0, pend = msiDe(a.id).reduce((t, x) => t + msiInfo(x).pendiente, 0); return s > 0 && s + 1 < pend ? s + pend : s; }
+function pagoNoInt(a) { const s = saldoTC(a); const fut = msiDe(a.id).reduce((t, x) => { const i = msiInfo(x); return t + Math.max(0, i.rest - 1) * i.mensual; }, 0); return Math.max(0, s - fut); }
 function pagoMin(a) {
-  const s = Math.max(0, saldos()[a.id] || 0); if (!s) return 0;
+  const s = Math.max(0, a.tipo === 'credito' ? saldoTC(a) : saldos()[a.id] || 0); if (!s) return 0;
   if (a.tipo === 'prestamo') return Math.min(+a.pagoMensual || s * .05, s);
   const ms = msiDe(a.id).map(msiInfo); const mens = ms.reduce((t, i) => t + i.mensual, 0), pend = ms.reduce((t, i) => t + i.pendiente, 0);
   return Math.min(s, Math.max(mens + .05 * Math.max(0, s - pend), Math.min(s, 250)));
