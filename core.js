@@ -109,7 +109,7 @@ function saldos() {
   if (_sal) return _sal;
   const m = {};
   for (const a of S.cuentas) m[a.id] = +a.base || 0;
-  const ap = (id, d) => { const a = cta(id); if (!a) return; m[id] += a.tipo === 'debito' ? d : -d; };
+  const ap = (id, d) => { const a = cta(id); if (!a) return; m[id] += esDeuda(a) ? -d : d; };
   for (const t of S.mov) {
     if (t.tipo === 'transfer') { ap(t.cuenta, -t.monto); ap(t.destino, t.monto); }
     else ap(t.cuenta, t.tipo === 'ingreso' ? t.monto : -t.monto);
@@ -117,11 +117,12 @@ function saldos() {
   return (_sal = m);
 }
 function ajustarSaldo(id, nuevo) { const a = cta(id); if (!a) return; const act = saldos()[id] || 0; a.base = (+a.base || 0) + (+nuevo - act); invalidar(); }
+const esDeuda = a => !!a && (a.tipo === 'credito' || a.tipo === 'prestamo');
 function totales() {
-  const s = saldos(); let deb = 0, cred = 0, prest = 0, lim = 0;
-  for (const a of S.cuentas) { const v = s[a.id] || 0; if (a.tipo === 'debito') deb += v; else if (a.tipo === 'credito') { cred += v; lim += +a.limite || 0; } else prest += v; }
+  const s = saldos(); let deb = 0, cred = 0, prest = 0, lim = 0, act = 0;
+  for (const a of S.cuentas) { const v = s[a.id] || 0; if (a.tipo === 'debito') deb += v; else if (a.tipo === 'credito') { cred += v; lim += +a.limite || 0; } else if (a.tipo === 'activo') act += v; else prest += v; }
   const inv = S.inversiones.reduce((x, i) => x + valorInversion(i), 0);
-  return { deb, cred, prest, deuda: cred + prest, lim, inv, neto: deb - cred - prest + inv };
+  return { deb, cred, prest, act, deuda: cred + prest, lim, inv, neto: deb + act - cred - prest + inv };
 }
 
 /* Movimientos */
@@ -286,7 +287,7 @@ function gastoDiario() {
 /* Deudas */
 function deudas() {
   const s = saldos();
-  return S.cuentas.filter(a => a.tipo !== 'debito' && (s[a.id] || 0) > 1).map(a => ({ id: a.id, nombre: a.nombre, tipo: a.tipo, saldo: s[a.id], tasa: +a.tasa || 0, min: Math.max(1, pagoMin(a)) }));
+  return S.cuentas.filter(a => esDeuda(a) && (s[a.id] || 0) > 1).map(a => ({ id: a.id, nombre: a.nombre, tipo: a.tipo, saldo: s[a.id], tasa: +a.tasa || 0, min: Math.max(1, pagoMin(a)) }));
 }
 function simDeuda(lista, extra, metodo, rollover = true) {
   const ds = lista.map(d => ({ ...d })); let mes = 0, int = 0; const orden = [];
@@ -415,7 +416,7 @@ function wrapped() {
   const ini = addM(mesIni(), -1), fin = mesFin(ini), L = movRango(ini, fin);
   if (L.length < 3) return null;
   const T = sumas(L), C = porCat(L), CP = porCat(movRango(addM(ini, -1), mesFin(addM(ini, -1))));
-  const pagada = L.filter(t => t.tipo === 'transfer' && cta(t.destino) && cta(t.destino).tipo !== 'debito').reduce((s, t) => s + t.monto, 0);
+  const pagada = L.filter(t => t.tipo === 'transfer' && esDeuda(cta(t.destino))).reduce((s, t) => s + t.monto, 0);
   const dif = Object.keys({ ...C, ...CP }).map(c => ({ c, d: (C[c] || 0) - (CP[c] || 0) })).filter(x => x.c !== 'intereses').sort((a, b) => a.d - b.d);
   const logros = [];
   const tasa = T.ing ? T.neto / T.ing : 0;
@@ -598,5 +599,5 @@ function ejemplo() {
   return S;
 }
 
-return { mercado, fijarCierre, variacion, parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
+return { esDeuda, mercado, fijarCierre, variacion, parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
 })();
