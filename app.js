@@ -372,9 +372,9 @@ function pintarQA() {
   const q = QA, S = F.S, cats = q.tipo === 'ingreso' ? F.CI : F.CG, ac = F.cta(q.cuenta), favs = q.tipo === 'transfer' ? [] : favoritos(q.tipo);
   $('#qa').innerHTML = `<div class="seg">${[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transfer', 'Pago o traspaso']].map(([k, l]) => `<button type="button" class="${q.tipo === k ? 'on' : ''}" data-qa="tipo" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="monto ${q.tipo === 'gasto' ? 'g' : q.tipo === 'ingreso' ? 'i' : ''}" id="qaMonto" aria-live="polite">${montoTxt()}</div>
-  ${q.tipo === 'transfer' ? '' : `<form data-form="qaTexto"><input type="text" id="qaTexto" placeholder="O escribe: café 45, nómina 14500…" autocomplete="off" enterkeyhint="done" aria-label="Registro por texto"></form><div id="qaPrev"></div>`}
+  ${q.tipo === 'transfer' ? '' : `<form data-form="qaTexto"><input type="text" id="qaTexto" value="${esc(q.texto || '')}" placeholder="Nota: Oxxo, Uber, renta…" autocomplete="off" enterkeyhint="done" aria-label="Nota"></form>`}
   ${q.otros && q.otros.length ? `<div class="chips" style="margin-top:6px"><span class="small mute" style="align-self:center;white-space:nowrap">${q.monto ? '¿Otro total?' : '¿Cuál es el total?'}</span>${q.otros.map(v => `<button type="button" class="chip" data-qa="setm" data-v="${v}">${$m(v)}</button>`).join('')}</div>` : ''}
-  ${favs.length ? `<div class="chips favs" style="margin-top:6px">${favs.map(t => `<button type="button" class="chip" data-qa="fav" data-id="${esc(t.id)}">${esc(t.nota)} ${$0(t.monto)}</button>`).join('')}</div>` : ''}
+  ${favs.length ? `<div class="chips" style="margin-top:6px">${favs.map(t => `<button type="button" class="chip" data-qa="fav" data-id="${esc(t.id)}">${esc(t.nota)} ${$0(t.monto)}</button>`).join('')}</div>` : ''}
   ${q.tipo === 'transfer' ? `<div class="grid2"><div><label class="f" for="qaCuenta2">Desde</label><select id="qaCuenta2" data-qf="cuenta">${destinosOpt(q.cuenta, 'Externa / efectivo')}</select></div><div><label class="f" for="qaDestino">Hacia</label><select id="qaDestino" data-qf="destino">${destinosOpt(q.destino)}</select></div></div>${(() => { const d = F.cta(q.destino); return d && d.tipo === 'credito' ? `<div class="btns"><button type="button" class="chip" data-qa="setm" data-v="${F.pagoNoInt(d).toFixed(2)}">No generar intereses ${$0(F.pagoNoInt(d))}</button><button type="button" class="chip" data-qa="setm" data-v="${F.pagoMin(d).toFixed(2)}">Mínimo ${$0(F.pagoMin(d))}</button></div>` : d && d.tipo === 'prestamo' && d.pagoMensual ? `<div class="btns"><button type="button" class="chip" data-qa="setm" data-v="${d.pagoMensual}">Mensualidad ${$0(d.pagoMensual)}</button></div>` : ''; })()}` :
       `<div class="cats">${cats.map(c => `<button type="button" data-qa="cat" data-v="${c.id}" class="${q.sug === c.id ? 'sug' : ''}"><span class="dot" style="background:${c.c}">${ico(c.i)}</span>${c.s || c.n}</button>`).join('')}</div>`}
   <div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(k => `<button type="button" data-qa="key" data-v="${k}" aria-label="${k === '⌫' ? 'Borrar' : k}">${k}</button>`).join('')}</div>
@@ -389,12 +389,16 @@ function pintarQA() {
   ${q.tipo !== 'transfer' ? `<div class="btns"><label class="btn" for="qaFoto">${ico('camera')} Escanear ticket</label><input id="qaFoto" type="file" accept="image/*" style="display:none"></div>` : ''}`;
   const foto = $('#qaFoto'); if (foto) foto.onchange = e => { const f = e.target.files[0]; if (f) leerTicket(f); };
   const tx = $('#qaTexto'); if (tx) tx.oninput = () => {
-    const p = interpretar(tx.value); $('#qa').classList.toggle('escrito', !!tx.value.trim());
-    $('#qaMonto').textContent = p ? '$' + p.monto.toLocaleString('es-MX') : montoTxt();
-    if (!p) { $('#qaPrev').innerHTML = ''; return; }
-    const uso = {}; for (const t of F.S.mov) uso[t.cat] = (uso[t.cat] || 0) + 1;
-    const otras = (p.tipo === 'ingreso' ? F.CI : F.CG).filter(c => c.id !== p.cat).sort((a, b) => (uso[b.id] || 0) - (uso[a.id] || 0));
-    $('#qaPrev').innerHTML = `<div class="preview" style="flex-direction:column;align-items:stretch"><span class="small mute">${p.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'} · ${$m(p.monto)}${p.nota ? ' · ' + esc(p.nota) : ''}${F.cta(p.cuenta) ? ' · ' + esc(F.cta(p.cuenta).nombre) : ''}</span><button type="button" class="btn pri full" data-qa="texto">✓ Guardar en <b>${esc(F.catN(p.cat))}</b></button></div><div class="chips"><span class="small mute" style="align-self:center;white-space:nowrap">¿Otra?</span>${otras.map(c => `<button type="button" class="chip" data-qa="textoCat" data-v="${c.id}">${c.s || c.n}</button>`).join('')}</div>`;
+    const v = tx.value; QA.texto = v; if (!v.trim()) { QA.sug = ''; QA.nota = ''; } else {
+      const conNum = interpretar(v), p = conNum || interpretar(v + ' 1');
+      if (conNum && (!(parseFloat(QA.monto) > 0) || QA.deTexto)) { QA.monto = String(conNum.monto); QA.deTexto = true; } else if (!conNum && QA.deTexto) { QA.monto = ''; QA.deTexto = false; }
+      QA.nota = p.nota; QA.cuenta = p.cuenta; QA.fecha = p.fecha;
+      QA.sug = catHist(p.nota, QA.tipo) || F.categorizar(p.nota || v, QA.tipo);
+      const sc = $('#qaCuenta'); if (sc) sc.value = QA.cuenta;
+    }
+    const nt = $('#qaNota'); if (nt) nt.value = QA.nota;
+    $('#qaMonto').textContent = montoTxt();
+    document.querySelectorAll('#qa .cats button').forEach(b => b.classList.toggle('sug', b.dataset.v === QA.sug));
   };
 }
 // Categoría usada antes con la misma nota (o la misma primera palabra): aprende de lo que ya registraste.
@@ -1010,7 +1014,7 @@ const ACT = {
   impOk: () => { const { out } = filasImp(); F.S.mov.push(...out);  cerrar(); cambio(); toast(`${out.length} movimientos importados`, () => { const ids = new Set(out.map(x => x.id)); F.S.mov = F.S.mov.filter(x => !ids.has(x.id)); cambio(); }); }
 };
 const FORM = {
-  qaTexto: () => { const p = interpretar($('#qaTexto').value); if (!p) { toast('Escribe algo como "café 45"'); return; } QA.tipo = p.tipo; guardarQA(p.cat, p); },
+  qaTexto: () => { const t = $('#qaTexto'); if (t) t.blur(); },
   cuenta: (fd, f) => {
     const S = F.S, id = f.dataset.id, g = k => fd.get(k); let a = id ? F.cta(id) : null;
     if (!a) { a = { id: F.uid(), tipo: g('tipo') || 'debito', base: 0 }; S.cuentas.push(a); }
@@ -1087,12 +1091,11 @@ document.addEventListener('click', e => {
     const v = q.dataset.v;
     switch (q.dataset.qa) {
       case 'tipo': QA.tipo = v; QA.sug = ''; if (v === 'transfer' && !QA.destino) QA.destino = (F.S.cuentas.find(a => F.esDeuda(a) && a.id !== QA.cuenta) || F.S.cuentas.find(a => a.id !== QA.cuenta) || {}).id || ''; pintarQA(); break;
-      case 'key': { let m = QA.monto; if (v === '⌫') m = m.slice(0, -1); else if (v === '.') { if (!m.includes('.')) m = (m || '0') + '.'; } else { if (m.includes('.') && m.split('.')[1].length >= 2) break; if (m.replace('.', '').length >= 9) break; m = m === '0' ? v : m + v; } QA.monto = m; $('#qaMonto').textContent = montoTxt(); break; }
+      case 'key': { QA.deTexto = false; let m = QA.monto; if (v === '⌫') m = m.slice(0, -1); else if (v === '.') { if (!m.includes('.')) m = (m || '0') + '.'; } else { if (m.includes('.') && m.split('.')[1].length >= 2) break; if (m.replace('.', '').length >= 9) break; m = m === '0' ? v : m + v; } QA.monto = m; $('#qaMonto').textContent = montoTxt(); break; }
       case 'setm': QA.monto = String(+v); $('#qaMonto').textContent = montoTxt(); break;
       case 'cat': guardarQA(v); break;
       case 'fav': { const t = F.S.mov.find(x => x.id === q.dataset.id); if (t) guardarQA(t.cat, { monto: String(t.monto), nota: t.nota, cuenta: t.cuenta || QA.cuenta, tipo: t.tipo === 'interes' ? 'gasto' : t.tipo }); break; }
       case 'texto': FORM.qaTexto(); break;
-      case 'textoCat': { const p = interpretar($('#qaTexto').value); if (p) { QA.tipo = p.tipo; guardarQA(v, p); } break; }
       case 'guardarT': guardarTransfer(); break;
     }
     return;
