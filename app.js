@@ -21,6 +21,8 @@ const TABS = [{ id: 'inicio', n: 'Inicio', i: 'home' }, { id: 'cuentas', n: 'Cue
 let tab = 'inicio';
 const sub = { analista: 'reporte', invertir: 'ruta' };
 let per = 'mes', extraDeuda = null;
+const RANGO = [];
+const repActual = () => { if (per !== 'rango') return F.reporte(per); if (!RANGO[0]) RANGO[0] = F.addD(F.addM(F.HOY(), -1), 1); if (!RANGO[1]) RANGO[1] = F.HOY(); return F.reporte('rango', RANGO[0], RANGO[1]); };
 const hoyD = new Date();
 const cal = { y: hoyD.getFullYear(), m: hoyD.getMonth(), sel: F.HOY() };
 
@@ -197,13 +199,14 @@ VIEWS.analista = () => {
 };
 const AN = {};
 AN.reporte = () => {
-  const r = F.reporte(per); window._rep = r;
+  const r = repActual(); window._rep = r;
   const dif = (a, b) => b ? `${a >= b ? '+' : '−'}${pct(Math.abs(a / b - 1))} vs antes` : 'sin periodo previo';
   let h = `<div class="seg" style="margin:4px 0 12px">${Object.entries(F.PER).map(([k, v]) => `<button class="${per === k ? 'on' : ''}" data-act="per" data-v="${k}">${v.l}</button>`).join('')}</div>`;
+  if (per === 'rango') h += `<div class="grid2"><div><label class="f" for="rg0">Desde</label><input type="date" id="rg0" data-rango="0" value="${r.d1}"></div><div><label class="f" for="rg1">Hasta</label><input type="date" id="rg1" data-rango="1" value="${r.d2}"></div></div>`;
   h += `<p class="small mute" style="margin:0">Del ${F.fCorta(r.d1)} al ${F.fCorta(r.d2)}</p>`;
   h += `<div class="trio"><div><span>Entró</span><b class="pos">${$0(r.T.ing)}</b><span>${dif(r.T.ing, r.TP.ing)}</span></div><div><span>Salió</span><b class="neg">${$0(r.gastoT)}</b><span>${dif(r.gastoT, r.TP.gas + r.TP.int)}</span></div><div><span>Te quedó</span><b>${$0(r.T.ing - r.gastoT)}</b><span>${r.tasa === null ? '—' : pct(r.tasa) + ' del ingreso'}</span></div></div>`;
-  const mx = Math.max(1, ...r.serie.map(s => Math.max(s.g, per === 'seis' ? s.i : 0)));
-  h += `<div class="card"><h2>${per === 'seis' ? 'Entradas y salidas por mes' : 'Gasto por día'}</h2><div class="cols">${r.serie.map(s => `<div title="${esc(s.l)}">${per === 'seis' ? `<div style="display:flex;gap:2px;align-items:flex-end;height:100%"><i class="in" style="flex:1;height:${s.i / mx * 100}%"></i><i style="flex:1;height:${s.g / mx * 100}%"></i></div>` : `<i style="height:${s.g / mx * 100}%"></i>`}</div>`).join('')}</div><div class="cols-x">${(per === 'seis' ? r.serie : r.serie.filter((_, i, a) => i === 0 || i === a.length - 1 || i === Math.floor(a.length / 2))).map(s => `<span>${esc(s.l)}</span>`).join('')}</div>${per === 'seis' ? '<div class="legend"><span><i style="background:var(--pos)"></i>Entró</span><span><i style="background:var(--acc)"></i>Salió</span></div>' : ''}</div>`;
+  const mx = Math.max(1, ...r.serie.map(s => Math.max(s.g, r.n > 62 ? s.i : 0)));
+  h += `<div class="card"><h2>${r.n > 62 ? 'Entradas y salidas por mes' : 'Gasto por día'}</h2><div class="cols">${r.serie.map(s => `<div title="${esc(s.l)}">${r.n > 62 ? `<div style="display:flex;gap:2px;align-items:flex-end;height:100%"><i class="in" style="flex:1;height:${s.i / mx * 100}%"></i><i style="flex:1;height:${s.g / mx * 100}%"></i></div>` : `<i style="height:${s.g / mx * 100}%"></i>`}</div>`).join('')}</div><div class="cols-x">${(r.n > 62 ? r.serie : r.serie.filter((_, i, a) => i === 0 || i === a.length - 1 || i === Math.floor(a.length / 2))).map(s => `<span>${esc(s.l)}</span>`).join('')}</div>${r.n > 62 ? '<div class="legend"><span><i style="background:var(--pos)"></i>Entró</span><span><i style="background:var(--acc)"></i>Salió</span></div>' : ''}</div>`;
   const cmax = r.cats[0] ? r.cats[0].v : 1;
   h += `<div class="card"><h2>¿A dónde se fue el dinero?</h2>${r.cats.length ? barras(r.cats.map(c => ({ l: F.catN(c.c), v: c.v, c: (F.CAT[c.c] || F.CAT.otros).c, txt: `${$0(c.v)} · ${pct(c.p)}` })), cmax) : '<p class="small mute">Sin gastos en el periodo.</p>'}</div>`;
   h += `<div class="card"><h2>Lo que detecté</h2>${r.H.map(x => `<div class="find ${x.nivel}"><span class="mk"></span><span class="small">${esc(x.txt)}</span></div>`).join('')}</div>`;
@@ -933,7 +936,7 @@ function promptIA(r) {
     proximos30dias: F.eventos(hoy, F.addD(hoy, 30)).filter(e => e.monto).map(e => ({ fecha: e.f, que: e.n, monto: +e.monto.toFixed(2) })),
     metas: S.metas.map(m => ({ nombre: m.nombre, objetivo: m.objetivo, ahorrado: m.ahorrado })),
     hallazgosDeLaApp: r.H.map(h => h.txt),
-    movimientos: F.movRango(r.d1, r.d2).slice(-150).map(t => [t.fecha, t.tipo, +t.monto.toFixed(2), t.tipo === 'transfer' ? 'transferencia' : F.catN(t.cat), t.nota || ''])
+    movimientos: F.movRango(r.d1, r.d2).slice().sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0).map(t => [t.fecha, t.tipo, +t.monto.toFixed(2), t.tipo === 'transfer' ? 'transferencia' : F.catN(t.cat), t.nota || ''])
   };
   return `Actúa como mi analista de finanzas personales en México. Con los datos de abajo (JSON, montos en MXN):
 1. Dime en qué se fue mi dinero y qué patrones ves.
@@ -996,8 +999,8 @@ const ACT = {
   icsTodo: () => { const it = icsTodo(); if (!it.length) { toast('Aún no hay fechas para exportar'); return; } exportar({ nombre: 'mis-finanzas.ics', contenido: icsCal(it), mime: 'text/calendar', titulo: 'Agregar a mi calendario', nota: `${it.length} eventos que se repiten, con aviso un día antes y el mismo día a las 9:00. En iPhone toca Descargar o Compartir y elige Calendario › Agregar todo.` }); },
   icsUno: d => { const e = (window._evs || [])[+d.i]; const x = e && icsDeEvento(e); if (!x) return; exportar({ nombre: 'evento.ics', contenido: icsCal([x]), mime: 'text/calendar', titulo: 'Agregar a mi calendario', nota: e.n }); },
   irPlan: () => { sub.analista = 'deudas'; go('analista'); },
-  repDescargar: () => { const r = window._rep || F.reporte(per); const s = abrir(`<h2>Descargar reporte</h2><p class="small mute">Página: ábrela y usa Compartir › Imprimir › Guardar como PDF. Markdown: texto para notas o documentos.</p><div class="btns"><button class="btn pri" id="rH">Página (PDF)</button><button class="btn" id="rM">Markdown</button></div>`); $('#rH', s).onclick = () => exportar({ nombre: `reporte-${r.d2}.html`, contenido: reporteHTML(r), mime: 'text/html', titulo: 'Reporte (página)' }); $('#rM', s).onclick = () => exportar({ nombre: `reporte-${r.d2}.md`, contenido: reporteMD(r), mime: 'text/markdown', titulo: 'Reporte (Markdown)' }); },
-  repIA: async () => { const r = window._rep || F.reporte(per), p = promptIA(r), ok = await copiar(p); const q = encodeURIComponent(p.length > 7000 ? p.slice(0, 7000) : p); abrir(`<h2>${ok ? 'Copiado para tu IA' : 'Copia este mensaje'}</h2><p class="small">${ok ? 'Ya está en tu portapapeles. Abre tu IA y pégalo.' : 'Selecciona y copia el texto.'}</p><div class="btns"><a class="btn pri" href="https://claude.ai/new?q=${q}" target="_blank" rel="noopener">Abrir Claude</a><a class="btn" href="https://chatgpt.com/?q=${q}" target="_blank" rel="noopener">Abrir ChatGPT</a></div><p class="xs mute">Los enlaces abren la IA con el mensaje ya escrito. Revisa qué datos compartes; no incluye números de cuenta.</p><textarea readonly>${esc(p)}</textarea>`); },
+  repDescargar: () => { const r = window._rep || repActual(); const s = abrir(`<h2>Descargar reporte</h2><p class="small mute">Página: ábrela y usa Compartir › Imprimir › Guardar como PDF. Markdown: texto para notas o documentos.</p><div class="btns"><button class="btn pri" id="rH">Página (PDF)</button><button class="btn" id="rM">Markdown</button></div>`); $('#rH', s).onclick = () => exportar({ nombre: `reporte-${r.d2}.html`, contenido: reporteHTML(r), mime: 'text/html', titulo: 'Reporte (página)' }); $('#rM', s).onclick = () => exportar({ nombre: `reporte-${r.d2}.md`, contenido: reporteMD(r), mime: 'text/markdown', titulo: 'Reporte (Markdown)' }); },
+  repIA: async () => { const r = window._rep || repActual(), p = promptIA(r), ok = await copiar(p); const cabe = encodeURIComponent(p).length < 7000, q = cabe ? '?q=' + encodeURIComponent(p) : ''; abrir(`<h2>${ok ? 'Copiado para tu IA' : 'Copia este mensaje'}</h2><p class="small">${ok ? 'Ya está en tu portapapeles. Abre tu IA y pégalo.' : 'Selecciona y copia el texto.'}</p><div class="btns"><a class="btn pri" href="https://claude.ai/new${q}" target="_blank" rel="noopener">Abrir Claude</a><a class="btn" href="https://chatgpt.com/${q}" target="_blank" rel="noopener">Abrir ChatGPT</a><button class="btn" id="iaTxt">${ico('down')} Guardar .txt</button></div><p class="xs mute">${cabe ? 'Los enlaces abren la IA con el mensaje ya escrito.' : `El mensaje es largo (${p.length.toLocaleString('es-MX')} caracteres), así que los enlaces abren la IA vacía: mantén presionado y pega; va completo. O adjunta el .txt.`} Revisa qué datos compartes; no incluye números de cuenta.</p><textarea readonly>${esc(p)}</textarea>`); $('#iaTxt').onclick = () => exportar({ nombre: `finanzas-${r.d1}-a-${r.d2}.txt`, contenido: p, mime: 'text/plain', titulo: 'Mensaje para IA' }); },
   deseoSim: d => { const x = F.S.deseos.find(y => y.id === d.id); window._sim = { precio: x.precio, meses: 0, cuenta: (F.S.cuentas.find(a => a.tipo === 'debito') || {}).id || '' }; render(); window.scrollTo(0, 0); },
   deseoComprar: d => { const x = F.S.deseos.find(y => y.id === d.id); F.S.deseos = F.S.deseos.filter(y => y.id !== d.id); F.guardar(); render(); nuevo({ monto: String(x.precio), nota: x.nombre, sug: F.categorizar(x.nombre, 'gasto') }); },
   deseoNo: d => { const x = F.S.deseos.find(y => y.id === d.id); F.S.deseos = F.S.deseos.filter(y => y.id !== d.id); F.S.ahorroDeseos = (+F.S.ahorroDeseos || 0) + (+x.precio || 0); cambio(); toast(`Te ahorraste ${$0(x.precio)}`); },
@@ -1110,6 +1113,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.qf && QA) { const k = el.dataset.qf; QA[k] = el.type === 'checkbox' ? el.checked : el.value; if (k === 'cuenta' || k === 'destino') { QA.abierto = !!el.closest('details'); pintarQA(); } return; }
   if (el.dataset.imp && IMP) { const k = el.dataset.imp, L = IMP.lotes[+el.dataset.l]; L[k] = el.type === 'checkbox' ? el.checked : k === 'cuenta' ? el.value : +el.value; if (k === 'cuenta') { const a = F.cta(el.value); L.posGasto = !!(a && a.tipo === 'credito'); } pintarImp(); return; }
+  if (el.dataset.rango) { if (el.value) RANGO[+el.dataset.rango] = el.value; render(); return; }
   if (el.dataset.presup) { const v = num(el.value); if (v > 0) F.S.presup[el.dataset.presup] = v; else delete F.S.presup[el.dataset.presup]; F.guardar(); render(); return; }
   if (el.dataset.actInput === 'extraD') { extraDeuda = Math.max(0, num(el.value)); render(); return; }
   if (el.dataset.actInput === 'r52b') { F.S.reto52.base = Math.max(1, num(el.value)); cambio(); return; }

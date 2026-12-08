@@ -355,10 +355,12 @@ function nombreCuenta(id) {
 }
 
 /* Reporte del analista */
-const PER = { semana: { n: 7, l: 'Semana' }, quincena: { n: 15, l: 'Quincena' }, mes: { n: 30, l: 'Mes' }, seis: { n: 182, l: '6 meses' } };
+const PER = { semana: { n: 7, l: 'Semana' }, quincena: { n: 15, l: 'Quincena' }, mes: { n: 30, l: 'Mes' }, seis: { n: 182, l: '6 meses' }, rango: { n: 30, l: 'Fechas' } };
 const HORMIGA = 150;
-function reporte(k) {
-  const n = PER[k].n, d2 = HOY(), d1 = addD(d2, -(n - 1)), p2 = addD(d1, -1), p1 = addD(p2, -(n - 1));
+function reporte(k, a, b) {
+  let n = PER[k].n, d2 = HOY(), d1 = addD(d2, -(n - 1));
+  if (k === 'rango' && a && b) { d1 = a < b ? a : b; d2 = a < b ? b : a; n = difDias(d1, d2) + 1; }
+  const p2 = addD(d1, -1), p1 = addD(p2, -(n - 1));
   const L = movRango(d1, d2), P = movRango(p1, p2), T = sumas(L), TP = sumas(P), C = porCat(L), CP = porCat(P);
   const gastoT = T.gas + T.int, factor = 30 / n;
   const cats = Object.entries(C).map(([c, v]) => ({ c, v, p: gastoT ? v / gastoT : 0, prev: CP[c] || 0, cambio: CP[c] ? v / CP[c] - 1 : null })).sort((a, b) => b.v - a.v);
@@ -401,6 +403,7 @@ function reporte(k) {
   // Serie
   let serie = [];
   if (k === 'seis') serie = mesesAtras(5).concat([[mesIni(), HOY()]]).map(([a, b]) => { const s = sumas(movRango(a, b)); return { l: MESC[pd(a).getMonth()], g: s.gas + s.int, i: s.ing }; });
+  else if (n > 62) for (let m = mesIni(d1); m <= d2; m = addM(m, 1)) { const x = m < d1 ? d1 : m, y = mesFin(m) > d2 ? d2 : mesFin(m), s = sumas(movRango(x, y)); serie.push({ l: MESC[pd(m).getMonth()], g: s.gas + s.int, i: s.ing }); }
   else for (let i = 0; i < n; i++) { const f = addD(d1, i), s = sumas(L.filter(t => t.fecha === f)); serie.push({ l: String(pd(f).getDate()), g: s.gas + s.int, i: s.ing }); }
   return { k, n, d1, d2, p1, p2, T, TP, gastoT, cats, H, plan, serie, horm: { n: horm.length, t: hT }, tasa };
 }
