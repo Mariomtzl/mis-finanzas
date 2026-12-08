@@ -374,7 +374,7 @@ function pintarQA() {
   <div class="monto ${q.tipo === 'gasto' ? 'g' : q.tipo === 'ingreso' ? 'i' : ''}" id="qaMonto" aria-live="polite">${montoTxt()}</div>
   ${q.tipo === 'transfer' ? '' : `<form data-form="qaTexto"><input type="text" id="qaTexto" placeholder="O escribe: café 45, nómina 14500…" autocomplete="off" enterkeyhint="done" aria-label="Registro por texto"></form><div id="qaPrev"></div>`}
   ${q.otros && q.otros.length ? `<div class="chips" style="margin-top:6px"><span class="small mute" style="align-self:center;white-space:nowrap">${q.monto ? '¿Otro total?' : '¿Cuál es el total?'}</span>${q.otros.map(v => `<button type="button" class="chip" data-qa="setm" data-v="${v}">${$m(v)}</button>`).join('')}</div>` : ''}
-  ${favs.length ? `<div class="chips" style="margin-top:6px">${favs.map(t => `<button type="button" class="chip" data-qa="fav" data-id="${esc(t.id)}">${esc(t.nota)} ${$0(t.monto)}</button>`).join('')}</div>` : ''}
+  ${favs.length ? `<div class="chips favs" style="margin-top:6px">${favs.map(t => `<button type="button" class="chip" data-qa="fav" data-id="${esc(t.id)}">${esc(t.nota)} ${$0(t.monto)}</button>`).join('')}</div>` : ''}
   ${q.tipo === 'transfer' ? `<div class="grid2"><div><label class="f" for="qaCuenta2">Desde</label><select id="qaCuenta2" data-qf="cuenta">${destinosOpt(q.cuenta, 'Externa / efectivo')}</select></div><div><label class="f" for="qaDestino">Hacia</label><select id="qaDestino" data-qf="destino">${destinosOpt(q.destino)}</select></div></div>${(() => { const d = F.cta(q.destino); return d && d.tipo === 'credito' ? `<div class="btns"><button type="button" class="chip" data-qa="setm" data-v="${F.pagoNoInt(d).toFixed(2)}">No generar intereses ${$0(F.pagoNoInt(d))}</button><button type="button" class="chip" data-qa="setm" data-v="${F.pagoMin(d).toFixed(2)}">Mínimo ${$0(F.pagoMin(d))}</button></div>` : d && d.tipo === 'prestamo' && d.pagoMensual ? `<div class="btns"><button type="button" class="chip" data-qa="setm" data-v="${d.pagoMensual}">Mensualidad ${$0(d.pagoMensual)}</button></div>` : ''; })()}` :
       `<div class="cats">${cats.map(c => `<button type="button" data-qa="cat" data-v="${c.id}" class="${q.sug === c.id ? 'sug' : ''}"><span class="dot" style="background:${c.c}">${ico(c.i)}</span>${c.s || c.n}</button>`).join('')}</div>`}
   <div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map(k => `<button type="button" data-qa="key" data-v="${k}" aria-label="${k === '⌫' ? 'Borrar' : k}">${k}</button>`).join('')}</div>
@@ -388,7 +388,25 @@ function pintarQA() {
   </details>
   ${q.tipo !== 'transfer' ? `<div class="btns"><label class="btn" for="qaFoto">${ico('camera')} Escanear ticket</label><input id="qaFoto" type="file" accept="image/*" style="display:none"></div>` : ''}`;
   const foto = $('#qaFoto'); if (foto) foto.onchange = e => { const f = e.target.files[0]; if (f) leerTicket(f); };
-  const tx = $('#qaTexto'); if (tx) tx.oninput = () => { const p = interpretar(tx.value); $('#qaPrev').innerHTML = p ? `<div class="preview"><span>${p.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'} · <b>${esc(F.catN(p.cat))}</b> · ${$m(p.monto)}${F.cta(p.cuenta) ? ' · ' + esc(F.cta(p.cuenta).nombre) : ''}</span><button type="button" class="btn pri" data-qa="texto">Guardar</button></div>` : ''; };
+  const tx = $('#qaTexto'); if (tx) tx.oninput = () => {
+    const p = interpretar(tx.value); $('#qa').classList.toggle('escrito', !!tx.value.trim());
+    $('#qaMonto').textContent = p ? '$' + p.monto.toLocaleString('es-MX') : montoTxt();
+    if (!p) { $('#qaPrev').innerHTML = ''; return; }
+    const uso = {}; for (const t of F.S.mov) uso[t.cat] = (uso[t.cat] || 0) + 1;
+    const otras = (p.tipo === 'ingreso' ? F.CI : F.CG).filter(c => c.id !== p.cat).sort((a, b) => (uso[b.id] || 0) - (uso[a.id] || 0));
+    $('#qaPrev').innerHTML = `<div class="preview" style="flex-direction:column;align-items:stretch"><span class="small mute">${p.tipo === 'ingreso' ? 'Ingreso' : 'Gasto'} · ${$m(p.monto)}${p.nota ? ' · ' + esc(p.nota) : ''}${F.cta(p.cuenta) ? ' · ' + esc(F.cta(p.cuenta).nombre) : ''}</span><button type="button" class="btn pri full" data-qa="texto">✓ Guardar en <b>${esc(F.catN(p.cat))}</b></button></div><div class="chips"><span class="small mute" style="align-self:center;white-space:nowrap">¿Otra?</span>${otras.map(c => `<button type="button" class="chip" data-qa="textoCat" data-v="${c.id}">${c.s || c.n}</button>`).join('')}</div>`;
+  };
+}
+// Categoría usada antes con la misma nota (o la misma primera palabra): aprende de lo que ya registraste.
+function catHist(nota, tipo) {
+  const nn = F.norm(nota).trim(), w = nn.split(' ')[0]; if (!nn) return '';
+  let parcial = '';
+  for (let i = F.S.mov.length - 1; i >= 0; i--) {
+    const t = F.S.mov[i]; if (!t.nota || t.tipo === 'transfer' || (t.tipo === 'ingreso') !== (tipo === 'ingreso')) continue;
+    const tn = F.norm(t.nota).trim(); if (tn === nn) return t.cat;
+    if (!parcial && w.length > 2 && tn.split(' ')[0] === w) parcial = t.cat;
+  }
+  return parcial;
 }
 function interpretar(txt) {
   if (!txt || !txt.trim()) return null;
@@ -399,7 +417,7 @@ function interpretar(txt) {
   const ac = F.S.cuentas.find(a => n.includes(F.norm(a.nombre)));
   let nota = sinMonto; if (ac) nota = nota.replace(new RegExp(ac.nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), '').trim();
   nota = nota.replace(/\b(ayer|con|en)\s*$/i, '').trim();
-  return { monto, tipo, cat: F.categorizar(sinMonto || txt, tipo), cuenta: ac ? ac.id : QA.cuenta, nota: nota.charAt(0).toUpperCase() + nota.slice(1), fecha: /\bayer\b/.test(n) ? F.addD(F.HOY(), -1) : QA.fecha };
+  return { monto, tipo, cat: catHist(nota, tipo) || F.categorizar(sinMonto || txt, tipo), cuenta: ac ? ac.id : QA.cuenta, nota: nota.charAt(0).toUpperCase() + nota.slice(1), fecha: /\bayer\b/.test(n) ? F.addD(F.HOY(), -1) : QA.fecha };
 }
 function guardarQA(cat, o = {}) {
   const S = F.S, q = { ...QA, ...o }, monto = Math.round(parseFloat(q.monto) * 100) / 100;
@@ -1074,6 +1092,7 @@ document.addEventListener('click', e => {
       case 'cat': guardarQA(v); break;
       case 'fav': { const t = F.S.mov.find(x => x.id === q.dataset.id); if (t) guardarQA(t.cat, { monto: String(t.monto), nota: t.nota, cuenta: t.cuenta || QA.cuenta, tipo: t.tipo === 'interes' ? 'gasto' : t.tipo }); break; }
       case 'texto': FORM.qaTexto(); break;
+      case 'textoCat': { const p = interpretar($('#qaTexto').value); if (p) { QA.tipo = p.tipo; guardarQA(v, p); } break; }
       case 'guardarT': guardarTransfer(); break;
     }
     return;
