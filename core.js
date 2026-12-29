@@ -201,16 +201,16 @@ function procesarRec() {
     for (const f of ocurr(r, desde, hoy)) { S.mov.push({ id: uid(), fecha: f, tipo: r.tipo, monto: +r.monto, cat: r.cat, cuenta: r.cuenta || '', nota: r.nombre, rec: r.id }); n++; }
     r.ultimo = hoy;
   }
-  // Préstamos con pago automático: cada mes, en su día de pago, registra los intereses del mes y el pago desde la cuenta elegida.
+  // Préstamos con pago automático: cada mes, en su día de pago, registra el pago con su desglose (intereses, seguro y cargo anual).
   for (const a of S.cuentas) {
     if (a.tipo !== 'prestamo' || !a.autoDesde || !(+a.pagoMensual > 0) || !a.pago || !cta(a.autoDesde)) continue;
     const desde = a.autoUlt ? addD(a.autoUlt, 1) : hoy;
     if (desde <= hoy) for (const f of ocurr({ freq: 'mensual', dia: +a.pago }, desde, hoy)) {
       if (pagadoCta(a, f) > 0) continue;
-      _sal = null; const deuda = Math.max(0, saldos()[a.id] || 0), int = Math.round(deuda * (+a.tasa || 0) / 1200 * 100) / 100, pago = Math.min(+a.pagoMensual, deuda + int);
-      if (!(pago > 0)) continue;
-      if (int > 0) S.mov.push({ id: uid(), fecha: f, tipo: 'interes', monto: int, cat: 'intereses', cuenta: a.id, nota: 'Intereses ' + a.nombre, autoP: a.id });
-      S.mov.push({ id: uid(), fecha: f, tipo: 'transfer', monto: pago, cuenta: a.autoDesde, destino: a.id, nota: 'Pago ' + a.nombre, autoP: a.id }); n++;
+      _sal = null; const deuda = Math.max(0, saldos()[a.id] || 0); if (!(deuda > 0.01)) continue;
+      const pr = paramPrest(a, f), int = r2(deuda * (+a.tasa || 0) / 1200), pago = r2(Math.min(pr.pago, deuda + int + pr.seg));
+      const t = { id: uid(), fecha: f, tipo: 'transfer', monto: pago, cuenta: a.autoDesde, destino: a.id, nota: 'Pago ' + a.nombre, autoP: a.id };
+      const partes = partirPago(a, f, pago, t.id); S.mov.push(t, ...partes); _sal = null; n++;
     }
     a.autoUlt = hoy;
   }
@@ -231,6 +231,19 @@ const TEMP = [
 // Lo que ya pagaste a una tarjeta o préstamo en el ciclo de esa fecha de pago (después del corte, o ±3 semanas en préstamos).
 // Próxima fecha de pago de la tarjeta (hoy o después). Después de esa, solo se proyectan las mensualidades de MSI.
 function proxPagoTC(a) { const h = pd(HOY()); let y = h.getFullYear(), m = h.getMonth(); let f = iso(new Date(y, m, clampDia(y, m, a.pago))); if (f < HOY()) { m++; if (m > 11) { m = 0; y++; } f = iso(new Date(y, m, clampDia(y, m, a.pago))); } return f; }
+const r2 = x => Math.round(x * 100) / 100;
+// Mensualidad y seguro vigentes del préstamo en esa fecha (pueden cambiar desde cierto mes).
+function paramPrest(a, f) { const c = a.cambioDesde && String(f).slice(0, 7) >= a.cambioDesde; return { pago: +(c && +a.cambioPago ? a.cambioPago : a.pagoMensual) || 0, seg: +(c && a.cambioSeguro !== '' && a.cambioSeguro != null ? a.cambioSeguro : a.seguroMes) || 0 }; }
+// Desglose de un pago a préstamo: intereses (saldo × tasa) y seguro suben la deuda; el resto del pago baja el capital. En el mes del cargo anual se suma ese cargo.
+function partirPago(a, f, monto, liga) {
+  if (!a || a.tipo !== 'prestamo') return [];
+  _sal = null; const deuda = Math.max(0, saldos()[a.id] || 0), pr = paramPrest(a, f), int = r2(deuda * (+a.tasa || 0) / 1200), out = [];
+  if (int > 0) out.push({ id: uid(), fecha: f, tipo: 'interes', monto: int, cat: 'intereses', cuenta: a.id, nota: 'Intereses ' + a.nombre, liga });
+  if (pr.seg > 0) out.push({ id: uid(), fecha: f, tipo: 'gasto', monto: r2(pr.seg), cat: 'transporte', cuenta: a.id, nota: 'Seguro ' + a.nombre, liga });
+  const y = String(f).slice(0, 4), resta = deuda + int + pr.seg - monto;
+  if (+a.cargoAnual > 0 && +String(f).slice(5, 7) === +a.cargoMes && resta > 0.01 && !S.mov.some(x => x.cuenta === a.id && x.cargoA === y)) out.push({ id: uid(), fecha: f, tipo: 'gasto', monto: r2(+a.cargoAnual), cat: 'transporte', cuenta: a.id, nota: 'Seguro anual ' + a.nombre, liga, cargoA: y });
+  return out;
+}
 function pagadoCta(a, f) {
   let ini, fin;
   if (a.tipo === 'credito' && a.corte) { const p = pd(f); ini = iso(new Date(p.getFullYear(), p.getMonth(), clampDia(p.getFullYear(), p.getMonth(), a.corte))); if (ini >= f) ini = addM(ini, -1); fin = addM(ini, 1); }
@@ -667,5 +680,5 @@ function ejemplo() {
   return S;
 }
 
-return { esDeuda, esFondo, mercado, fijarCierre, variacion, parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
+return { esDeuda, esFondo, mercado, fijarCierre, variacion, parsePortafolio, tickerKey, aportesInv, aportadoInv, nombreCuenta, parseTicket, pad, iso, pd, HOY, addD, addM, diasMes, clampDia, difDias, MESES, MESC, DIAS, $m, $0, pct, esc, norm, uid, fCorta, fLarga, clamp, CG, CI, CAT, catN, categorizar, esIngresoTexto, cargar, guardar, set, get S() { return S; }, invalidar, cta, saldos, ajustarSaldo, totales, movRango, sumas, porCat, mesIni, mesFin, mesesAtras, promMensual, mensualizar, ingresoMensual, msiInfo, msiDe, pagoNoInt, partirPago, paramPrest, pagoMin, ocurr, procesarRec, eventos, saturacion, nivelSat, quincenas, proxNomina, gastoDiario, deudas, simDeuda, salud, valorInversion, PER, HORMIGA, reporte, presupMes, inflacion, deducibles, wrapped, nomina, aguinaldo, finiquito, diasVacaciones, UMA, ejemplo, base, KEY };
 })();

@@ -26,7 +26,22 @@ const repActual = () => { if (per !== 'rango') return F.reporte(per); if (!RANGO
 const hoyD = new Date();
 const cal = { y: hoyD.getFullYear(), m: hoyD.getMonth(), sel: F.HOY() };
 
-function cambio() { F.invalidar(); F.guardar(); render(); }
+function cambio() { pagosPrestamo(); F.invalidar(); F.guardar(); render(); }
+// Un gasto con nota de carro/auto (o el nombre del préstamo) y monto ±3% de la mensualidad es el pago del préstamo: se convierte en pago con su desglose.
+function pagosPrestamo() {
+  const S = F.S, L = S.cuentas.filter(a => a.tipo === 'prestamo' && +a.pagoMensual > 0); let n = 0; if (!L.length) return 0;
+  for (const t of S.mov.slice().sort((x, y) => x.fecha < y.fecha ? -1 : 1)) {
+    if (t.tipo !== 'gasto' || t.rec || t.msi || t.liga || !t.cuenta || F.esDeuda(F.cta(t.cuenta)) || F.cta(t.cuenta)?.tipo === 'activo') continue;
+    const nn = F.norm(t.nota || '');
+    const a = L.find(a => { const pm = F.paramPrest(a, t.fecha).pago; return pm && Math.abs(t.monto - pm) <= pm * 0.03 && (/\b(carro|auto|coche|vehiculo|camioneta)\b/.test(nn) || palabrasCta(a).some(w => new RegExp('\\b' + w + '\\b').test(nn))); });
+    if (!a) continue;
+    const auto = S.mov.filter(x => x.autoP === a.id && x.tipo === 'transfer' && Math.abs(F.difDias(x.fecha, t.fecha)) <= 15).map(x => x.id);
+    S.mov = S.mov.filter(x => !auto.includes(x.id) && !auto.includes(x.liga) && !(x.autoP === a.id && x.tipo === 'interes' && Math.abs(F.difDias(x.fecha, t.fecha)) <= 15));
+    F.invalidar(); const partes = F.partirPago(a, t.fecha, t.monto, t.id);
+    t.tipo = 'transfer'; t.destino = a.id; delete t.cat; S.mov.push(...partes); F.invalidar(); n++;
+  }
+  return n;
+}
 const opt = (v, l, s) => `<option value="${esc(v)}"${String(v) === String(s) ? ' selected' : ''}>${esc(l)}</option>`;
 const cuentasOpt = (sel, filtro = () => true, vacio = '') => (vacio ? opt('', vacio, sel) : '') + F.S.cuentas.filter(filtro).map(a => opt(a.id, a.nombre, sel)).join('');
 const destinosOpt = (sel, vacio = '') => cuentasOpt(sel, () => true, vacio) + (F.S.inversiones.length ? `<optgroup label="Inversiones">${F.S.inversiones.map(i => opt('inv:' + i.id, i.nombre, sel)).join('')}</optgroup>` : '');
@@ -453,8 +468,8 @@ function guardarTransfer() {
   if (!(monto > 0)) { toast('Primero escribe el monto'); return; }
   if (!q.destino || q.destino === q.cuenta) { toast('Elige una cuenta destino distinta'); return; }
   const d = F.cta(q.destino), t = { id: F.uid(), fecha: q.fecha || F.HOY(), tipo: 'transfer', monto, cuenta: q.cuenta || '', destino: q.destino, nota: q.nota || (String(q.destino).startsWith('inv:') ? 'Aporte a ' + F.nombreCuenta(q.destino) : String(q.cuenta).startsWith('inv:') ? 'Retiro de ' + F.nombreCuenta(q.cuenta) : !d || d.tipo === 'debito' ? 'Transferencia' : 'Pago ' + d.nombre) };
-  S.mov.push(t); cerrar(); cambio();
-  toast(`${t.nota}: ${$m(monto)}`, () => { F.S.mov = F.S.mov.filter(x => x.id !== t.id); cambio(); });
+  const partes = F.partirPago(d, t.fecha, monto, t.id); S.mov.push(t, ...partes); cerrar(); cambio();
+  toast(`${t.nota}: ${$m(monto)}`, () => { F.S.mov = F.S.mov.filter(x => x.id !== t.id && x.liga !== t.id); cambio(); });
 }
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', TESS_LANG = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int';
 async function cargarImg(file) {
@@ -547,7 +562,7 @@ function formCuenta(id, tipoNuevo) {
     <label class="f" for="cN">Nombre</label><input type="text" id="cN" name="nombre" required value="${esc(a.nombre)}" placeholder="${t === 'credito' ? 'Ej. Tarjeta Oro' : t === 'prestamo' ? 'Ej. Crédito auto' : t === 'activo' ? 'Ej. Carro' : 'Ej. Débito nómina'}">
     <label class="f" for="cS">${t === 'debito' ? 'Saldo actual' : t === 'activo' ? 'Valor estimado' : 'Lo que debes hoy'}</label><input type="number" inputmode="decimal" step="0.01" id="cS" name="saldo" value="${id ? (Math.round(sal * 100) / 100) : ''}" placeholder="0">
     ${t === 'credito' ? `<div class="grid2"><div><label class="f" for="cL">Límite</label><input type="number" inputmode="decimal" id="cL" name="limite" value="${esc(a.limite || '')}"></div><div><label class="f" for="cR">Tasa anual %</label><input type="number" inputmode="decimal" id="cR" name="tasa" value="${esc(a.tasa || '')}" placeholder="Ej. 55"></div><div><label class="f" for="cC">Día de corte</label><input type="number" inputmode="numeric" min="1" max="31" id="cC" name="corte" value="${esc(a.corte || '')}"></div><div><label class="f" for="cP">Día límite de pago</label><input type="number" inputmode="numeric" min="1" max="31" id="cP" name="pago" value="${esc(a.pago || '')}"></div></div>` : ''}
-    ${t === 'prestamo' ? `<div class="grid2"><div><label class="f" for="cO">Monto original</label><input type="number" inputmode="decimal" id="cO" name="montoOriginal" value="${esc(a.montoOriginal || '')}"></div><div><label class="f" for="cR">Tasa anual %</label><input type="number" inputmode="decimal" id="cR" name="tasa" value="${esc(a.tasa || '')}"></div><div><label class="f" for="cM">Pago mensual</label><input type="number" inputmode="decimal" id="cM" name="pagoMensual" value="${esc(a.pagoMensual || '')}"></div><div><label class="f" for="cP">Día de pago</label><input type="number" inputmode="numeric" min="1" max="31" id="cP" name="pago" value="${esc(a.pago || '')}"></div></div><label class="f" for="cAu">Pago automático cada mes</label><select id="cAu" name="autoDesde">${opt('', 'No, lo registro yo', a.autoDesde || '')}${F.S.cuentas.filter(x => x.tipo === 'debito').map(x => opt(x.id, 'Sí, desde ' + x.nombre, a.autoDesde || '')).join('')}</select><p class="xs mute">En su día de pago se registran solos los intereses del mes y el pago, y la deuda baja.</p>` : ''}
+    ${t === 'prestamo' ? `<div class="grid2"><div><label class="f" for="cO">Monto original</label><input type="number" inputmode="decimal" id="cO" name="montoOriginal" value="${esc(a.montoOriginal || '')}"></div><div><label class="f" for="cR">Tasa anual %</label><input type="number" inputmode="decimal" id="cR" name="tasa" value="${esc(a.tasa || '')}"></div><div><label class="f" for="cM">Pago mensual</label><input type="number" inputmode="decimal" id="cM" name="pagoMensual" value="${esc(a.pagoMensual || '')}"></div><div><label class="f" for="cP">Día de pago</label><input type="number" inputmode="numeric" min="1" max="31" id="cP" name="pago" value="${esc(a.pago || '')}"></div></div><label class="f" for="cAu">Pago automático cada mes</label><select id="cAu" name="autoDesde">${opt('', 'No, lo registro yo', a.autoDesde || '')}${F.S.cuentas.filter(x => x.tipo === 'debito').map(x => opt(x.id, 'Sí, desde ' + x.nombre, a.autoDesde || '')).join('')}</select><p class="xs mute">En su día de pago se registra solo el pago, y la deuda baja solo por el capital (se descuentan intereses y seguro).</p><div class="grid2"><div><label class="f" for="cSg">Seguro mensual incluido</label><input type="number" inputmode="decimal" id="cSg" name="seguroMes" value="${esc(a.seguroMes || '')}"></div><div><label class="f" for="cCa">Seguro anual que se suma</label><input type="number" inputmode="decimal" id="cCa" name="cargoAnual" value="${esc(a.cargoAnual || '')}"></div><div><label class="f" for="cCm">Mes del seguro anual</label><select id="cCm" name="cargoMes">${opt('', '—', String(a.cargoMes || ''))}${F.MESES.map((m, i) => opt(String(i + 1), m, String(a.cargoMes || ''))).join('')}</select></div><div><label class="f" for="cCd">Cambia la mensualidad desde</label><input type="month" id="cCd" name="cambioDesde" value="${esc(a.cambioDesde || '')}"></div><div><label class="f" for="cCp">Nueva mensualidad</label><input type="number" inputmode="decimal" id="cCp" name="cambioPago" value="${esc(a.cambioPago || '')}"></div><div><label class="f" for="cCs">Nuevo seguro mensual</label><input type="number" inputmode="decimal" id="cCs" name="cambioSeguro" value="${esc(a.cambioSeguro || '')}"></div></div><p class="xs mute">La tasa debe ser la anual con IVA (como en tu tabla de amortización).</p>` : ''}
     <button class="btn pri full" style="margin-top:14px">Guardar</button></form>
     ${id ? `<p class="xs mute">Si cambias el saldo, la app ajusta la cuenta para que coincida con tu banco sin borrar movimientos.</p><div class="btns">${F.esDeuda(a) ? `<button class="btn" data-act="pagar" data-id="${esc(id)}">Registrar pago</button>` : `<button class="btn" data-act="nuevo" data-cuenta="${esc(id)}">Registrar movimiento</button>`}<button class="btn red" data-act="borrarCuenta" data-id="${esc(id)}" data-confirm="1">Eliminar cuenta</button></div>
     <div class="sec"><h2>Movimientos</h2>${movs.length ? `<button class="chip" data-act="movCuenta" data-id="${esc(id)}">Ver todos (${F.S.mov.filter(x => x.cuenta === id || x.destino === id).length})</button>` : ''}</div><div class="card" style="padding-block:4px">${movs.length ? `<div class="lista">${movs.map(movItem).join('')}</div>` : '<div class="empty small">Sin movimientos.</div>'}</div>` : ''}`);
@@ -1024,7 +1039,7 @@ const ACT = {
   invRetirar: d => { const deb = F.S.cuentas.find(a => a.tipo === 'debito'); nuevo({ tipo: 'transfer', cuenta: 'inv:' + d.id, destino: deb ? deb.id : '' }); },
   editMov: d => { volverCuenta = null; formMov(d.id); }, movCuenta: d => verMovCuenta(d.id), movDeCuenta: d => { volverCuenta = d.cuenta; formMov(d.id); }, cuenta: d => formCuenta(d.id), nuevaCuenta: d => formCuenta(null, d.tipo),
   quitarRecMal: d => { const S = F.S, t = S.mov.find(x => x.id === d.id); if (!t) return; S.mov = S.mov.filter(x => x.id !== d.id); cerrar(); cambio(); toast('Registro quitado', () => { F.S.mov.push(t); cambio(); }); },
-  borrarMov: d => { const S = F.S, t = S.mov.find(x => x.id === d.id); S.mov = S.mov.filter(x => x.id !== d.id); if (t && t.msi) S.msi = S.msi.filter(x => x.id !== t.msi); cerrar(); cambio(); toast('Movimiento eliminado', () => { F.S.mov.push(t); cambio(); }); if (volverCuenta) { const c = volverCuenta; volverCuenta = null; verMovCuenta(c); } },
+  borrarMov: d => { const S = F.S, t = S.mov.find(x => x.id === d.id), lig = S.mov.filter(x => x.liga === d.id); S.mov = S.mov.filter(x => x.id !== d.id && x.liga !== d.id); if (t && t.msi) S.msi = S.msi.filter(x => x.id !== t.msi); cerrar(); cambio(); toast('Movimiento eliminado', () => { F.S.mov.push(t, ...lig); cambio(); }); if (volverCuenta) { const c = volverCuenta; volverCuenta = null; verMovCuenta(c); } },
   borrarCuenta: d => { const S = F.S; S.cuentas = S.cuentas.filter(a => a.id !== d.id); S.mov = S.mov.filter(t => t.cuenta !== d.id && t.destino !== d.id); S.msi = S.msi.filter(x => x.cuenta !== d.id); cerrar(); cambio(); toast('Cuenta eliminada'); },
   pagar: d => { const a = F.cta(d.id); const deb = F.S.cuentas.find(x => x.tipo === 'debito'); nuevo({ tipo: 'transfer', destino: d.id, cuenta: deb ? deb.id : '', monto: a ? String(Math.round((a.tipo === 'credito' ? F.pagoNoInt(a) : +a.pagoMensual || 0) * 100) / 100 || '') : '' }); },
   nuevoMsi: d => { window._pre = { cuenta: d.id, inicio: F.HOY().slice(0, 7), meses: 12 }; formSimple('msi'); }, msi: d => formSimple('msi', d.id),
@@ -1073,7 +1088,8 @@ const FORM = {
     if (!a) { a = { id: F.uid(), tipo: g('tipo') || 'debito', base: 0 }; S.cuentas.push(a); }
     if (id && !F.esDeuda(a) && ['debito', 'activo'].includes(g('tipo'))) a.tipo = g('tipo');
     a.nombre = String(g('nombre') || '').trim() || 'Cuenta';
-    for (const k of ['limite', 'tasa', 'corte', 'pago', 'pagoMensual', 'montoOriginal']) if (fd.has(k)) a[k] = num(g(k)) || '';
+    for (const k of ['limite', 'tasa', 'corte', 'pago', 'pagoMensual', 'montoOriginal', 'seguroMes', 'cargoAnual', 'cambioPago', 'cambioSeguro']) if (fd.has(k)) a[k] = num(g(k)) || '';
+    for (const k of ['cargoMes', 'cambioDesde']) if (fd.has(k)) a[k] = g(k) || '';
     if (fd.has('autoDesde')) { const v = g('autoDesde') || ''; if (v && v !== a.autoDesde) a.autoUlt = F.HOY(); a.autoDesde = v; }
     F.invalidar(); if (fd.has('saldo')) F.ajustarSaldo(a.id, num(g('saldo')));
     if (!S.ajustes.ultimaCuenta) S.ajustes.ultimaCuenta = a.id;
@@ -1180,6 +1196,8 @@ F.cargar();
 // Convertir un gasto en pago a tu tarjeta/cuenta no debe mover los saldos que ya cuadraste: se compensa el saldo base del destino.
 const compensaMig = t => { const d = F.cta(t.destino); if (!d) return; d.base = (+d.base || 0) + (F.esDeuda(d) ? +t.monto : -t.monto); t.mig = 1; };
 if (!F.S.ajustes.migPagos) { let n = 0; for (const t of F.S.mov) { if (t.tipo !== 'gasto' || t.rec || t.msi || F.esDeuda(F.cta(t.cuenta))) continue; const d = ctaEnTexto(t.nota || '', t.cuenta); if (d) { t.tipo = 'transfer'; t.destino = d.id; delete t.cat; compensaMig(t); n++; } } F.S.ajustes.migPagos = 1; F.S.ajustes.migPagos2 = 1; F.invalidar(); if (n) setTimeout(() => toast(`Corregí ${n} pago${n === 1 ? '' : 's'} a tus cuentas que estaban como gasto`), 800); }
+// Datos de la tabla de amortización del crédito del auto (una vez): tasa con IVA, seguro, seguro anual y nueva mensualidad.
+if (!F.S.ajustes.prest1) { for (const a of F.S.cuentas) { if (a.tipo !== 'prestamo' || +a.pago !== 18 || Math.abs(+a.pagoMensual - 4556.33) > 10 || a.seguroMes) continue; Object.assign(a, { tasa: 12.57, pagoMensual: 4556.33, seguroMes: 261.25, cargoAnual: 13810.4, cargoMes: '4', cambioDesde: '2027-05', cambioPago: 5841.14, cambioSeguro: 315.34 }); F.invalidar(); const v = F.saldos()[a.id]; if (Math.abs(v - 201747.92) < 1.5) F.ajustarSaldo(a.id, 201747.92); } F.S.ajustes.prest1 = 1; F.invalidar(); }
 // Pago automático de préstamos: se activa una vez desde tu primera cuenta de débito (se cambia en la tarjeta del préstamo).
 if (!F.S.ajustes.autoPrest) { const deb = F.S.cuentas.find(x => x.tipo === 'debito'), L = F.S.cuentas.filter(a => a.tipo === 'prestamo' && +a.pagoMensual > 0 && a.pago && !('autoDesde' in a)); if (deb) for (const a of L) { a.autoDesde = deb.id; a.autoUlt = F.HOY(); } F.S.ajustes.autoPrest = 1; if (deb && L.length) setTimeout(() => toast(`Activé el pago automático de ${L.map(a => a.nombre).join(', ')} desde ${deb.nombre}. Puedes cambiar la cuenta en el préstamo.`), 2600); }
 // Reparación 3: la regla vieja confundía "Mercado Pago" con un pago. Revisa cada pago que se convirtió desde un gasto; si con la regla corregida no es pago (o es a otra cuenta), lo regresa sin mover saldos. Antes guarda una copia.
@@ -1201,6 +1219,7 @@ if (!F.S.ajustes.migPagos3) {
 }
 // Reparación: la primera versión de la migración no compensaba y descuadraba los saldos de tarjetas y cuentas destino.
 if (!F.S.ajustes.migPagos2) { for (const t of F.S.mov) { if (t.tipo !== 'transfer' || t.mig || !t.cuenta || 'cat' in t || String(t.cuenta).startsWith('inv:') || String(t.destino).startsWith('inv:')) continue; const d = F.cta(t.destino), src = F.cta(t.cuenta); if (!d || !src || F.esDeuda(src) || t.nota === 'Pago ' + d.nombre || t.nota === 'Transferencia' || /^Aporte a /.test(t.nota || '')) continue; const m = ctaEnTexto(t.nota || '', t.cuenta); if (m && m.id === d.id) compensaMig(t); } F.S.ajustes.migPagos2 = 1; F.invalidar(); }
+if (pagosPrestamo()) setTimeout(() => toast('Tu pago del carro ya se descontó del préstamo'), 3400);
 F.procesarRec(); F.guardar();
 const h0 = location.hash.slice(1); if (VIEWS[h0] && h0 !== 'bienvenida') tab = h0;
 render();
