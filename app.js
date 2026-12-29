@@ -239,7 +239,7 @@ AN.fechas = () => {
   let h = `<div class="card"><h2>Carga por quincena</h2>${barras([{ l: '1 al 15', v: q.r[0], c: q.r[0] > .8 ? 'var(--acc)' : q.r[0] > .6 ? 'var(--warn)' : 'var(--pos)', txt: `${$0(q.sq[0])} · ${pct(q.r[0])}` }, { l: '16 a fin', v: q.r[1], c: q.r[1] > .8 ? 'var(--acc)' : q.r[1] > .6 ? 'var(--warn)' : 'var(--pos)', txt: `${$0(q.sq[1])} · ${pct(q.r[1])}` }], Math.max(1, q.r[0], q.r[1]))}<p class="xs mute" style="margin:10px 0 0">${q.unico ? `Cobras una vez al mes (día ${q.cobro}, ${$0(q.iq[0] + q.iq[1])}): pagos de cada quincena contra tu ingreso del mes.` : `Pagos de cada quincena contra lo que te entra en ella (${$0(q.iq[0])} y ${$0(q.iq[1])}).`}</p></div>`;
   h += `<div class="card"><h2>Sugerencias para mover</h2>${q.sug.map(s => `<div class="find aviso"><span class="mk"></span><div class="small"><b>${s.parcial ? `Adelanta ${$0(s.parcial)} de "${esc(s.e.n)}" (${$0(s.e.monto)}, día ${F.pd(s.e.f).getDate()}) al día ${s.dia}.` : `Mueve "${esc(s.e.n)}" (${$0(s.e.monto)}) del día ${F.pd(s.e.f).getDate()} al día ${s.dia}.`}</b><div>${esc(s.como)}</div><div class="mute">${q.unico ? `Cae en la semana antes de tu cobro del día ${q.cobro}; justo después de cobrar es más fácil pagarlo.` : `Quincenas: ${pct(s.antes[0])} / ${pct(s.antes[1])} → ${pct(s.despues[0])} / ${pct(s.despues[1])}`}</div><div class="btns" style="margin-top:6px"><button class="chip" data-act="noMover" data-k="${esc(s.e.ref || s.e.n)}" data-n="${esc(s.e.n)}">No se puede mover</button></div></div></div>`).join('')}${q.apartar ? `<div class="find aviso"><span class="mk"></span><div class="small"><b>Aparta ${$0(q.apartar.monto)} de tu pago del día ${q.apartar.dia}</b> para cubrir los pagos del día ${q.apartar.de} al ${q.apartar.a}. Así no te agarran sin dinero aunque no puedas mover las fechas.</div></div>` : ''}${!q.sug.length && !q.apartar ? `<p class="small" style="margin:0">${q.unico ? `Cobras una vez al mes (día ${q.cobro}) y tus pagos no se juntan antes de esa fecha. No hace falta mover nada.` : 'Tus pagos están bien repartidos entre quincenas. No hace falta mover nada.'}</p>` : ''}${q.fijos.length ? `<p class="xs mute" style="margin:10px 0 0">Marcaste como fijos: ${q.fijos.map(x => esc(x.n)).join(', ')}. <button class="chip" data-act="resetMover">Restablecer</button></p>` : ''}</div>`;
   const prox = F.saturacion(F.HOY(), F.addD(F.HOY(), 45)), pes = Object.entries(prox.dias).filter(([, x]) => x.nivel === 3);
-  h += `<div class="card"><h2>Días pesados (próximas 6 semanas)</h2>${pes.length ? pes.map(([f, x]) => `<div class="find alerta"><span class="mk"></span><span class="small"><b>${F.fLarga(f)}</b>: ${x.n} pagos por ${$0(x.m)} (${pct(x.p)} de tu ingreso) — ${x.ev.map(e => esc(e.n)).join(', ')}</span></div>`).join('') : '<p class="small" style="margin:0">Ningún día concentra demasiados pagos.</p>'}</div>`;
+  h += `<div class="card"><h2>Días pesados (próximas 6 semanas)</h2>${pes.length ? pes.map(([f, x]) => `<div class="find alerta"><span class="mk"></span><span class="small"><b>${F.fLarga(f)}</b>: ${x.n} pago${x.n === 1 ? "" : "s"} por ${$0(x.m)} (${pct(x.p)} de tu ingreso) — ${x.ev.map(e => esc(e.n)).join(', ')}</span></div>`).join('') : '<p class="small" style="margin:0">Ningún día concentra demasiados pagos.</p>'}</div>`;
   const cre = S.cuentas.filter(a => a.tipo === 'credito' && a.corte);
   if (cre.length) h += `<div class="card"><h2>Mejor día para comprar con tarjeta</h2><p class="small mute" style="margin:0 0 8px">Comprar el día después del corte te da hasta ~50 días para pagar sin intereses.</p>${cre.map(a => { const dd = (+a.corte % 28) + 1; return `<div class="kv"><span>${esc(a.nombre)}</span><b>Día ${+a.corte >= 28 ? 1 : +a.corte + 1}</b></div>`; }).join('')}</div>`;
   h += `<div class="card small"><h2>Reglas que uso</h2><ul style="margin:0;padding-left:18px;display:grid;gap:6px"><li>Una quincena está cargada si sus pagos pasan de 60% de lo que entra en ella.</li><li>Un día es pesado con 3 pagos o más, o si se lleva 15% o más de tu ingreso mensual.</li><li>Lo ideal: que los pagos grandes caigan 1 o 2 días después de tu nómina.</li></ul></div>`;
@@ -835,6 +835,12 @@ function importar() {
     pintarImp();
   };
 }
+// "PAGO TARJETA BBVA", "TRASPASO A FONDO…": si el texto nombra otra de tus cuentas, es un pago/traspaso, no un gasto.
+const GENERICAS = new Set(['tc', 'tdc', 'tarjeta', 'credito', 'cuenta', 'debito', 'de', 'la', 'el', 'mx', 'mexico', 'ahorro', 'nomina']);
+function ctaEnTexto(desc, excluir) {
+  const n = F.norm(desc); if (!/\b(pago|abono|traspaso|transferencia|spei)\b/.test(n)) return null;
+  return F.S.cuentas.find(a => a.id !== excluir && a.tipo !== 'activo' && F.norm(a.nombre).split(/[^a-z0-9]+/).filter(w => w.length >= 2 && !GENERICAS.has(w)).some(w => new RegExp('\\b' + w + '\\b').test(n))) || null;
+}
 function filasImp() {
   const S = F.S, keys = new Set(S.mov.map(t => t.imp || `${t.fecha}|${Math.round(t.monto * 100)}|${F.norm(t.nota).slice(0, 24)}`)), out = [];
   let dup = 0;
@@ -849,6 +855,7 @@ function filasImp() {
       const key = `${fecha}|${Math.round(monto * 100)}|${F.norm(desc).slice(0, 24)}`;
       if (keys.has(key)) { dup++; continue; } keys.add(key); I.n++;
       if (F.esDeuda(ac) && tipo === 'ingreso') out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: '', destino: ac.id, nota: desc || 'Pago recibido', imp: key });
+      else if (tipo === 'gasto' && !F.esDeuda(ac) && ctaEnTexto(desc, I.cuenta)) out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: I.cuenta, destino: ctaEnTexto(desc, I.cuenta).id, nota: desc.slice(0, 60), imp: key });
       else { const cat = F.categorizar(desc, tipo); out.push({ id: F.uid(), fecha, tipo: cat === 'intereses' && tipo === 'gasto' ? 'interes' : tipo, monto, cat, cuenta: I.cuenta, nota: desc.slice(0, 60), imp: key }); }
     }
   }
@@ -1040,7 +1047,7 @@ const FORM = {
   },
   rec: (fd, f) => {
     const S = F.S, id = f.dataset.id; let r = id ? S.rec.find(x => x.id === id) : null;
-    if (!r) { r = { id: F.uid(), ultimo: F.HOY() }; S.rec.push(r); }
+    if (!r) { r = { id: F.uid(), ultimo: F.HOY(), desde: F.HOY() }; S.rec.push(r); }
     Object.assign(r, { tipo: fd.get('tipo'), nombre: String(fd.get('nombre')).trim(), monto: num(fd.get('monto')), cat: fd.get('cat'), cuenta: fd.get('cuenta'), freq: fd.get('freq'), dia: +fd.get('dia') || 1, dia2: +fd.get('dia2') || 30, dow: +fd.get('dow'), mes: +fd.get('mes'), sus: !!fd.get('sus'), auto: !!fd.get('auto') });
     const n = F.procesarRec(), sig = F.ocurr(r, F.addD(F.HOY(), 1), F.addD(F.HOY(), 400))[0]; cerrar(); cambio(); toast(n ? `Guardado y registrado ${n} vez hoy` : `Recurrente guardado${sig ? (r.auto ? ' · se registra el ' : ' · próximo: ') + F.fCorta(sig) : ''}`);
   },

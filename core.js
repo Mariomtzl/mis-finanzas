@@ -161,16 +161,16 @@ function ingresoMensual() {
 }
 
 /* MSI */
-function msiInfo(x) {
-  const [y, m] = x.inicio.split('-').map(Number); const n = new Date();
+function msiInfo(x, ref) {
+  const [y, m] = x.inicio.split('-').map(Number); const n = ref ? pd(ref) : new Date();
   const trans = (n.getFullYear() - y) * 12 + (n.getMonth() + 1 - m);
   const pagadas = clamp(trans, 0, x.meses), rest = x.meses - pagadas, mensual = x.total / x.meses;
   return { mensual, pagadas, rest, pendiente: rest * mensual, fin: addM(x.inicio + '-01', x.meses) };
 }
 const msiDe = id => S.msi.filter(x => x.cuenta === id && msiInfo(x).rest > 0);
-// Si el saldo capturado es menor que lo pendiente de MSI, el banco no lo incluye: se suma.
-function saldoTC(a) { const s = saldos()[a.id] || 0, pend = msiDe(a.id).reduce((t, x) => t + msiInfo(x).pendiente, 0); return s > 0 && s + 1 < pend ? s + pend : s; }
-function pagoNoInt(a) { const s = saldoTC(a); const fut = msiDe(a.id).reduce((t, x) => { const i = msiInfo(x); return t + Math.max(0, i.rest - 1) * i.mensual; }, 0); return Math.max(0, s - fut); }
+// Si el saldo capturado es menor que lo pendiente de MSI dadas de alta sin movimiento, el banco no lo incluye: se suma.
+function saldoTC(a) { const s = saldos()[a.id] || 0, pend = msiDe(a.id).filter(x => !S.mov.some(t => t.msi === x.id)).reduce((t, x) => t + msiInfo(x).pendiente, 0); return s > 0 && s + 1 < pend ? s + pend : s; }
+function pagoNoInt(a, ref) { const s = saldoTC(a); const fut = msiDe(a.id).reduce((t, x) => { const i = msiInfo(x, ref && ref > HOY() ? ref : undefined); return t + Math.max(0, i.rest - 1) * i.mensual; }, 0); return Math.max(0, s - fut); }
 function pagoMin(a) {
   const s = Math.max(0, a.tipo === 'credito' ? saldoTC(a) : saldos()[a.id] || 0); if (!s) return 0;
   if (a.tipo === 'prestamo') return Math.min(+a.pagoMensual || s * .05, s);
@@ -216,6 +216,8 @@ const TEMP = [
   { m: 11, d: 20, n: 'Aguinaldo: fecha límite de pago' }
 ];
 // Lo que ya pagaste a una tarjeta o préstamo en el ciclo de esa fecha de pago (después del corte, o ±3 semanas en préstamos).
+// Próxima fecha de pago de la tarjeta (hoy o después). Después de esa, solo se proyectan las mensualidades de MSI.
+function proxPagoTC(a) { const h = pd(HOY()); let y = h.getFullYear(), m = h.getMonth(); let f = iso(new Date(y, m, clampDia(y, m, a.pago))); if (f < HOY()) { m++; if (m > 11) { m = 0; y++; } f = iso(new Date(y, m, clampDia(y, m, a.pago))); } return f; }
 function pagadoCta(a, f) {
   let ini, fin;
   if (a.tipo === 'credito' && a.corte) { const p = pd(f); ini = iso(new Date(p.getFullYear(), p.getMonth(), clampDia(p.getFullYear(), p.getMonth(), a.corte))); if (ini >= f) ini = addM(ini, -1); fin = addM(ini, 1); }
@@ -231,16 +233,16 @@ function eventos(d1, d2) {
     for (const a of S.cuentas) {
       if (a.tipo === 'credito') {
         if (a.corte && dd === clampDia(y, m, a.corte)) ev.push({ f, t: 'corte', n: `Corte ${a.nombre}`, monto: 0, sale: false, ref: a.id, fuente: 'cuenta' });
-        if (a.pago && dd === clampDia(y, m, a.pago)) { const pg = pagadoCta(a, f); if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' }); else if ((sal[a.id] || 0) > 0) { const p = pagoNoInt(a); ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: p, sale: p > 0, ref: a.id, fijo: true, fuente: 'cuenta' }); } }
+        if (a.pago && dd === clampDia(y, m, a.pago)) { const pg = pagadoCta(a, f); if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, carga: true, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' }); else if ((sal[a.id] || 0) > 0) { const p = proxPagoTC(a) < f ? msiDe(a.id).reduce((t, x) => { const i = msiInfo(x, f); return t + (i.rest > 0 ? i.mensual : 0); }, 0) : pagoNoInt(a, f); ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: p, sale: p > 0, ref: a.id, fijo: true, fuente: 'cuenta' }); } }
       } else if (a.tipo === 'prestamo' && a.pago && dd === clampDia(y, m, a.pago)) {
         const pg = pagadoCta(a, f);
-        if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' });
+        if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, carga: true, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' });
         else if ((sal[a.id] || 0) > 0) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: Math.min(+a.pagoMensual || 0, sal[a.id]), sale: true, ref: a.id, fijo: true, fuente: 'cuenta' });
       }
     }
     for (const x of S.recordatorios) {
       const xd = pd(x.fecha);
-      if (x.fecha === f || (x.mensual && xd <= d && dd === clampDia(y, m, xd.getDate()))) { const pg = pag.has('d' + x.id + '|' + f); ev.push({ f, t: 'rec', n: x.titulo, monto: +x.monto || 0, sale: +x.monto > 0 && !pg, pagado: pg, ref: x.id, fuente: 'recordatorio' }); }
+      if (x.fecha === f || (x.mensual && xd <= d && dd === clampDia(y, m, xd.getDate()))) { const pg = pag.has('d' + x.id + '|' + f); ev.push({ f, t: 'rec', n: x.titulo, monto: +x.monto || 0, sale: +x.monto > 0 && !pg, carga: +x.monto > 0, pagado: pg, ref: x.id, fuente: 'recordatorio' }); }
     }
     for (const t of TEMP) if (t.m === m && t.d === dd) ev.push({ f, t: 'temp', n: t.n, monto: 0, sale: false, fuente: 'temp' });
     d.setDate(dd + 1);
@@ -248,10 +250,11 @@ function eventos(d1, d2) {
   // Movimientos capturados a mano (sin ligar al recurrente) que corresponden a una fecha programada: cuentan como cobrado/pagado.
   const usados = new Set(), sueltos = S.mov.filter(t => !t.rec && !t.recd && (t.tipo === 'ingreso' || t.tipo === 'gasto') && t.fecha >= addD(d1, -6) && t.fecha <= addD(d2, 6));
   const empata = (r, f) => { const tipo = r.tipo === 'ingreso' ? 'ingreso' : 'gasto', rm = +r.monto || 0; const t = sueltos.find(t => !usados.has(t.id) && t.tipo === tipo && Math.abs(difDias(f, t.fecha)) <= 5 && rm > 0 && (Math.abs(t.monto / rm - 1) <= .1 || (t.cat === r.cat && Math.abs(t.monto / rm - 1) <= .4))); if (t) usados.add(t.id); return !!t; };
-  for (const r of S.rec) for (const f of ocurr(r, d1, d2)) {
+  // Un recurrente recién creado no tiene pendientes de fechas anteriores a cuando lo diste de alta.
+  for (const r of S.rec) for (const f of ocurr(r, r.desde && r.desde > d1 ? r.desde : d1, d2)) {
     const c = cta(r.cuenta);
     const pg = pag.has('r' + r.id + '|' + f) || empata(r, f);
-    ev.push({ f, t: r.tipo === 'ingreso' ? 'ingreso' : (r.sus ? 'sus' : 'fijo'), n: r.nombre, monto: +r.monto, sale: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito') && !pg, pagado: pg, ref: r.id, fuente: 'rec', enTarjeta: c && c.tipo === 'credito' });
+    ev.push({ f, t: r.tipo === 'ingreso' ? 'ingreso' : (r.sus ? 'sus' : 'fijo'), n: r.nombre, monto: +r.monto, sale: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito') && !pg, carga: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito'), pagado: pg, ref: r.id, fuente: 'rec', enTarjeta: c && c.tipo === 'credito' });
   }
   for (const t of sueltos) if (t.tipo === 'ingreso' && !usados.has(t.id) && t.fecha >= d1 && t.fecha <= d2) ev.push({ f: t.fecha, t: 'ingreso', n: t.nota || catN(t.cat), monto: +t.monto, sale: false, pagado: true, ref: t.id, fuente: 'mov' });
   for (const c of S.compartidos) if (!c.pagado && c.fecha && c.fecha >= d1 && c.fecha <= d2) ev.push({ f: c.fecha, t: c.monto > 0 ? 'cobro' : 'pago', n: (c.monto > 0 ? 'Cobrar a ' : 'Pagar a ') + c.persona, monto: Math.abs(c.monto), sale: c.monto < 0, ref: c.id, fuente: 'comp' });
@@ -259,7 +262,7 @@ function eventos(d1, d2) {
 }
 function saturacion(d1, d2) {
   const ev = eventos(d1, d2), ing = ingresoMensual() || 1, dias = {};
-  for (const e of ev) if (e.sale) { const x = dias[e.f] || (dias[e.f] = { m: 0, n: 0, ev: [] }); x.m += e.monto; x.n++; x.ev.push(e); }
+  for (const e of ev) if (e.sale || e.carga) { const x = dias[e.f] || (dias[e.f] = { m: 0, n: 0, ev: [] }); x.m += e.monto; x.n++; x.ev.push(e); }
   for (const k in dias) { const x = dias[k]; x.p = x.m / ing; x.nivel = x.p >= .15 || x.n >= 3 ? 3 : x.p >= .06 || x.n >= 2 ? 2 : 1; }
   const total = Object.values(dias).reduce((s, x) => s + x.m, 0);
   return { ev, dias, total, p: total / ing, ing };
@@ -272,7 +275,7 @@ function quincenas(y, m) {
   const iq = [0, 0], sq = [0, 0], ingE = ev.filter(e => e.t === 'ingreso' && e.fuente !== 'mov');
   ingE.forEach(e => iq[q(e.f)] += e.monto);
   if (!iq[0] && !iq[1]) { iq[0] = iq[1] = ing / 2; }
-  const sale = ev.filter(e => e.sale); sale.forEach(e => sq[q(e.f)] += e.monto);
+  const sale = ev.filter(e => e.sale || e.carga); sale.forEach(e => sq[q(e.f)] += e.monto);
   // Pagos que marcaste como "no se puede mover": se saltan y se propone otro.
   const fijos = S.ajustes.noMover || [], libre = e => !fijos.some(x => x.k === (e.ref || e.n));
   const como = e => e.fijo ? (cta(e.ref) && cta(e.ref).tipo === 'credito' ? 'Paga la tarjeta por adelantado ese día (siempre se puede) o pide a tu banco cambiar la fecha.' : 'Pide a tu acreedor cambiar la fecha de pago o adelanta el pago.') : 'Cambia la fecha de cargo o domiciliación con el proveedor.';
@@ -427,7 +430,7 @@ function reporte(k, a, b) {
   // Plan para los próximos días
   const dias = Math.min(n, 15), gd = gastoDiario();
   const prox = eventos(d2, addD(d2, dias)).filter(e => e.sale && !e.pagado);
-  if (prox.length) plan.push(`En los próximos ${dias} días tienes ${prox.length} pagos por ${$0(prox.reduce((s, e) => s + e.monto, 0))}: ${prox.slice(0, 4).map(e => `${e.n} (${fCorta(e.f)}, ${$0(e.monto)})`).join('; ')}.`);
+  if (prox.length) plan.push(`En los próximos ${dias} días tienes ${prox.length} pago${prox.length === 1 ? "" : "s"} por ${$0(prox.reduce((s, e) => s + e.monto, 0))}: ${prox.slice(0, 4).map(e => `${e.n} (${fCorta(e.f)}, ${$0(e.monto)})`).join('; ')}.`);
   if (S.cuentas.some(a => a.tipo === 'debito')) plan.push(gd.diario > 0 ? `Para llegar a tu próxima nómina (${fLarga(gd.prox)}) puedes gastar hasta ${$0(gd.diario)} al día, ya descontando ${$0(gd.comp)} de pagos.` : `Tus pagos antes de la próxima nómina (${$0(gd.comp)}) superan tu saldo en débito. Prioriza tarjetas y préstamos; pospón gastos variables.`);
   if (horm.length >= 4) plan.push(`Pon un tope de ${$0(Math.max(100, hT * factor / 4 * .6))} por semana para antojos y cafés; ahorrarías unos ${$0(hT * factor * .4)} al mes.`);
   const top = cats.find(c => !['vivienda', 'intereses', 'educacion'].includes(c.c));
