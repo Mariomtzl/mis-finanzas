@@ -547,7 +547,7 @@ function formCuenta(id, tipoNuevo) {
     <label class="f" for="cN">Nombre</label><input type="text" id="cN" name="nombre" required value="${esc(a.nombre)}" placeholder="${t === 'credito' ? 'Ej. Tarjeta Oro' : t === 'prestamo' ? 'Ej. Crédito auto' : t === 'activo' ? 'Ej. Carro' : 'Ej. Débito nómina'}">
     <label class="f" for="cS">${t === 'debito' ? 'Saldo actual' : t === 'activo' ? 'Valor estimado' : 'Lo que debes hoy'}</label><input type="number" inputmode="decimal" step="0.01" id="cS" name="saldo" value="${id ? (Math.round(sal * 100) / 100) : ''}" placeholder="0">
     ${t === 'credito' ? `<div class="grid2"><div><label class="f" for="cL">Límite</label><input type="number" inputmode="decimal" id="cL" name="limite" value="${esc(a.limite || '')}"></div><div><label class="f" for="cR">Tasa anual %</label><input type="number" inputmode="decimal" id="cR" name="tasa" value="${esc(a.tasa || '')}" placeholder="Ej. 55"></div><div><label class="f" for="cC">Día de corte</label><input type="number" inputmode="numeric" min="1" max="31" id="cC" name="corte" value="${esc(a.corte || '')}"></div><div><label class="f" for="cP">Día límite de pago</label><input type="number" inputmode="numeric" min="1" max="31" id="cP" name="pago" value="${esc(a.pago || '')}"></div></div>` : ''}
-    ${t === 'prestamo' ? `<div class="grid2"><div><label class="f" for="cO">Monto original</label><input type="number" inputmode="decimal" id="cO" name="montoOriginal" value="${esc(a.montoOriginal || '')}"></div><div><label class="f" for="cR">Tasa anual %</label><input type="number" inputmode="decimal" id="cR" name="tasa" value="${esc(a.tasa || '')}"></div><div><label class="f" for="cM">Pago mensual</label><input type="number" inputmode="decimal" id="cM" name="pagoMensual" value="${esc(a.pagoMensual || '')}"></div><div><label class="f" for="cP">Día de pago</label><input type="number" inputmode="numeric" min="1" max="31" id="cP" name="pago" value="${esc(a.pago || '')}"></div></div>` : ''}
+    ${t === 'prestamo' ? `<div class="grid2"><div><label class="f" for="cO">Monto original</label><input type="number" inputmode="decimal" id="cO" name="montoOriginal" value="${esc(a.montoOriginal || '')}"></div><div><label class="f" for="cR">Tasa anual %</label><input type="number" inputmode="decimal" id="cR" name="tasa" value="${esc(a.tasa || '')}"></div><div><label class="f" for="cM">Pago mensual</label><input type="number" inputmode="decimal" id="cM" name="pagoMensual" value="${esc(a.pagoMensual || '')}"></div><div><label class="f" for="cP">Día de pago</label><input type="number" inputmode="numeric" min="1" max="31" id="cP" name="pago" value="${esc(a.pago || '')}"></div></div><label class="f" for="cAu">Pago automático cada mes</label><select id="cAu" name="autoDesde">${opt('', 'No, lo registro yo', a.autoDesde || '')}${F.S.cuentas.filter(x => x.tipo === 'debito').map(x => opt(x.id, 'Sí, desde ' + x.nombre, a.autoDesde || '')).join('')}</select><p class="xs mute">En su día de pago se registran solos los intereses del mes y el pago, y la deuda baja.</p>` : ''}
     <button class="btn pri full" style="margin-top:14px">Guardar</button></form>
     ${id ? `<p class="xs mute">Si cambias el saldo, la app ajusta la cuenta para que coincida con tu banco sin borrar movimientos.</p><div class="btns">${F.esDeuda(a) ? `<button class="btn" data-act="pagar" data-id="${esc(id)}">Registrar pago</button>` : `<button class="btn" data-act="nuevo" data-cuenta="${esc(id)}">Registrar movimiento</button>`}<button class="btn red" data-act="borrarCuenta" data-id="${esc(id)}" data-confirm="1">Eliminar cuenta</button></div>
     <div class="sec"><h2>Movimientos</h2>${movs.length ? `<button class="chip" data-act="movCuenta" data-id="${esc(id)}">Ver todos (${F.S.mov.filter(x => x.cuenta === id || x.destino === id).length})</button>` : ''}</div><div class="card" style="padding-block:4px">${movs.length ? `<div class="lista">${movs.map(movItem).join('')}</div>` : '<div class="empty small">Sin movimientos.</div>'}</div>` : ''}`);
@@ -863,9 +863,17 @@ function pintarOtros() {
 }
 // "PAGO TARJETA BBVA", "TRASPASO A FONDO…": si el texto nombra otra de tus cuentas, es un pago/traspaso, no un gasto.
 const GENERICAS = new Set(['tc', 'tdc', 'tarjeta', 'credito', 'cuenta', 'debito', 'de', 'la', 'el', 'mx', 'mexico', 'ahorro', 'nomina']);
+const palabrasCta = a => F.norm(a.nombre).split(/[^a-z0-9]+/).filter(w => w.length >= 2 && !GENERICAS.has(w));
+// La palabra clave (pago, traspaso…) debe estar FUERA del nombre de la cuenta: "Mercado Pago" no cuenta como "pago".
 function ctaEnTexto(desc, excluir) {
+  const n = F.norm(desc), KW = /\b(pago|abono|traspaso|transferencia|spei)\b/;
+  const cand = F.S.cuentas.filter(a => a.id !== excluir && a.tipo !== 'activo').map(a => { const ws = palabrasCta(a); if (!ws.length || !ws.some(w => new RegExp('\\b' + w + '\\b').test(n))) return null; const resto = n.replace(new RegExp('\\b(' + ws.join('|') + ')\\b', 'g'), ' '); return KW.test(resto) ? { a, pago: /\b(pago|abono)\b/.test(resto) } : null; }).filter(Boolean);
+  if (!cand.length) return null;
+  return (cand.find(c => c.pago && F.esDeuda(c.a)) || cand.find(c => !F.esDeuda(c.a)) || cand[0]).a;
+}
+function ctaViejo(desc, excluir) {
   const n = F.norm(desc); if (!/\b(pago|abono|traspaso|transferencia|spei)\b/.test(n)) return null;
-  return F.S.cuentas.find(a => a.id !== excluir && a.tipo !== 'activo' && F.norm(a.nombre).split(/[^a-z0-9]+/).filter(w => w.length >= 2 && !GENERICAS.has(w)).some(w => new RegExp('\\b' + w + '\\b').test(n))) || null;
+  return F.S.cuentas.find(a => a.id !== excluir && a.tipo !== 'activo' && palabrasCta(a).some(w => new RegExp('\\b' + w + '\\b').test(n))) || null;
 }
 function filasImp() {
   const S = F.S, keys = new Set(S.mov.map(t => t.imp || `${t.fecha}|${Math.round(t.monto * 100)}|${F.norm(t.nota).slice(0, 24)}`)), out = [];
@@ -1066,6 +1074,7 @@ const FORM = {
     if (id && !F.esDeuda(a) && ['debito', 'activo'].includes(g('tipo'))) a.tipo = g('tipo');
     a.nombre = String(g('nombre') || '').trim() || 'Cuenta';
     for (const k of ['limite', 'tasa', 'corte', 'pago', 'pagoMensual', 'montoOriginal']) if (fd.has(k)) a[k] = num(g(k)) || '';
+    if (fd.has('autoDesde')) { const v = g('autoDesde') || ''; if (v && v !== a.autoDesde) a.autoUlt = F.HOY(); a.autoDesde = v; }
     F.invalidar(); if (fd.has('saldo')) F.ajustarSaldo(a.id, num(g('saldo')));
     if (!S.ajustes.ultimaCuenta) S.ajustes.ultimaCuenta = a.id;
     cerrar(); cambio(); toast(id ? 'Cuenta actualizada' : 'Cuenta agregada');
@@ -1171,6 +1180,25 @@ F.cargar();
 // Convertir un gasto en pago a tu tarjeta/cuenta no debe mover los saldos que ya cuadraste: se compensa el saldo base del destino.
 const compensaMig = t => { const d = F.cta(t.destino); if (!d) return; d.base = (+d.base || 0) + (F.esDeuda(d) ? +t.monto : -t.monto); t.mig = 1; };
 if (!F.S.ajustes.migPagos) { let n = 0; for (const t of F.S.mov) { if (t.tipo !== 'gasto' || t.rec || t.msi || F.esDeuda(F.cta(t.cuenta))) continue; const d = ctaEnTexto(t.nota || '', t.cuenta); if (d) { t.tipo = 'transfer'; t.destino = d.id; delete t.cat; compensaMig(t); n++; } } F.S.ajustes.migPagos = 1; F.S.ajustes.migPagos2 = 1; F.invalidar(); if (n) setTimeout(() => toast(`Corregí ${n} pago${n === 1 ? '' : 's'} a tus cuentas que estaban como gasto`), 800); }
+// Pago automático de préstamos: se activa una vez desde tu primera cuenta de débito (se cambia en la tarjeta del préstamo).
+if (!F.S.ajustes.autoPrest) { const deb = F.S.cuentas.find(x => x.tipo === 'debito'), L = F.S.cuentas.filter(a => a.tipo === 'prestamo' && +a.pagoMensual > 0 && a.pago && !('autoDesde' in a)); if (deb) for (const a of L) { a.autoDesde = deb.id; a.autoUlt = F.HOY(); } F.S.ajustes.autoPrest = 1; if (deb && L.length) setTimeout(() => toast(`Activé el pago automático de ${L.map(a => a.nombre).join(', ')} desde ${deb.nombre}. Puedes cambiar la cuenta en el préstamo.`), 2600); }
+// Reparación 3: la regla vieja confundía "Mercado Pago" con un pago. Revisa cada pago que se convirtió desde un gasto; si con la regla corregida no es pago (o es a otra cuenta), lo regresa sin mover saldos. Antes guarda una copia.
+if (!F.S.ajustes.migPagos3) {
+  if (F.S.ajustes.migPagos) try { localStorage.setItem('finanzas-personales-v1-antes-reparar', JSON.stringify(F.S)); } catch (e) { }
+  let n = 0;
+  for (const t of F.S.mov) {
+    if (t.tipo !== 'transfer' || 'cat' in t || t.autoP || String(t.cuenta).startsWith('inv:') || String(t.destino).startsWith('inv:')) continue;
+    const src = F.cta(t.cuenta), d = F.cta(t.destino); if (!d || (t.cuenta && (!src || F.esDeuda(src))) || (!t.cuenta && F.esDeuda(d))) continue;
+    if (/^(Transferencia|Aporte a |Retiro de )/.test(t.nota || '') || t.nota === 'Pago ' + d.nombre) continue;
+    const v = ctaViejo(t.nota || '', t.cuenta); if (!v || v.id !== d.id) continue;
+    const ok = t.cuenta ? ctaEnTexto(t.nota || '', t.cuenta) : null; if (ok && ok.id === d.id) continue;
+    if (t.mig) d.base = (+d.base || 0) - (F.esDeuda(d) ? +t.monto : -t.monto);
+    delete t.destino; delete t.mig; const c = F.categorizar(t.nota || '', 'gasto'); t.cat = c; t.tipo = c === 'intereses' ? 'interes' : 'gasto';
+    if (ok) { t.tipo = 'transfer'; t.destino = ok.id; delete t.cat; compensaMig(t); }
+    n++;
+  }
+  F.S.ajustes.migPagos3 = 1; F.invalidar(); if (n) setTimeout(() => toast(`Reparé ${n} movimiento${n === 1 ? '' : 's'} que se habían tomado como pago a una cuenta`), 1600);
+}
 // Reparación: la primera versión de la migración no compensaba y descuadraba los saldos de tarjetas y cuentas destino.
 if (!F.S.ajustes.migPagos2) { for (const t of F.S.mov) { if (t.tipo !== 'transfer' || t.mig || !t.cuenta || 'cat' in t || String(t.cuenta).startsWith('inv:') || String(t.destino).startsWith('inv:')) continue; const d = F.cta(t.destino), src = F.cta(t.cuenta); if (!d || !src || F.esDeuda(src) || t.nota === 'Pago ' + d.nombre || t.nota === 'Transferencia' || /^Aporte a /.test(t.nota || '')) continue; const m = ctaEnTexto(t.nota || '', t.cuenta); if (m && m.id === d.id) compensaMig(t); } F.S.ajustes.migPagos2 = 1; F.invalidar(); }
 F.procesarRec(); F.guardar();

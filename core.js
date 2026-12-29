@@ -201,6 +201,19 @@ function procesarRec() {
     for (const f of ocurr(r, desde, hoy)) { S.mov.push({ id: uid(), fecha: f, tipo: r.tipo, monto: +r.monto, cat: r.cat, cuenta: r.cuenta || '', nota: r.nombre, rec: r.id }); n++; }
     r.ultimo = hoy;
   }
+  // Préstamos con pago automático: cada mes, en su día de pago, registra los intereses del mes y el pago desde la cuenta elegida.
+  for (const a of S.cuentas) {
+    if (a.tipo !== 'prestamo' || !a.autoDesde || !(+a.pagoMensual > 0) || !a.pago || !cta(a.autoDesde)) continue;
+    const desde = a.autoUlt ? addD(a.autoUlt, 1) : hoy;
+    if (desde <= hoy) for (const f of ocurr({ freq: 'mensual', dia: +a.pago }, desde, hoy)) {
+      if (pagadoCta(a, f) > 0) continue;
+      _sal = null; const deuda = Math.max(0, saldos()[a.id] || 0), int = Math.round(deuda * (+a.tasa || 0) / 1200 * 100) / 100, pago = Math.min(+a.pagoMensual, deuda + int);
+      if (!(pago > 0)) continue;
+      if (int > 0) S.mov.push({ id: uid(), fecha: f, tipo: 'interes', monto: int, cat: 'intereses', cuenta: a.id, nota: 'Intereses ' + a.nombre, autoP: a.id });
+      S.mov.push({ id: uid(), fecha: f, tipo: 'transfer', monto: pago, cuenta: a.autoDesde, destino: a.id, nota: 'Pago ' + a.nombre, autoP: a.id }); n++;
+    }
+    a.autoUlt = hoy;
+  }
   if (n) invalidar();
   return n;
 }
