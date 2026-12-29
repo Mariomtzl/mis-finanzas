@@ -242,19 +242,22 @@ function eventos(d1, d2) {
     }
     for (const x of S.recordatorios) {
       const xd = pd(x.fecha);
-      if (x.fecha === f || (x.mensual && xd <= d && dd === clampDia(y, m, xd.getDate()))) { const pg = pag.has('d' + x.id + '|' + f); ev.push({ f, t: 'rec', n: x.titulo, monto: +x.monto || 0, sale: +x.monto > 0 && !pg, carga: +x.monto > 0, pagado: pg, ref: x.id, fuente: 'recordatorio' }); }
+      if (x.fecha === f || (x.mensual && xd <= d && dd === clampDia(y, m, xd.getDate()))) { const pg = pag.has('d' + x.id + '|' + f), dup = S.mov.filter(t => t.recd === x.id && t.recF === f).slice(1).map(t => t.id); ev.push({ f, t: 'rec', n: x.titulo, monto: +x.monto || 0, sale: +x.monto > 0 && !pg, carga: +x.monto > 0, pagado: pg, dup, ref: x.id, fuente: 'recordatorio' }); }
     }
     for (const t of TEMP) if (t.m === m && t.d === dd) ev.push({ f, t: 'temp', n: t.n, monto: 0, sale: false, fuente: 'temp' });
     d.setDate(dd + 1);
   }
   // Movimientos capturados a mano (sin ligar al recurrente) que corresponden a una fecha programada: cuentan como cobrado/pagado.
   const usados = new Set(), sueltos = S.mov.filter(t => !t.rec && !t.recd && (t.tipo === 'ingreso' || t.tipo === 'gasto') && t.fecha >= addD(d1, -6) && t.fecha <= addD(d2, 6));
-  const empata = (r, f) => { const tipo = r.tipo === 'ingreso' ? 'ingreso' : 'gasto', rm = +r.monto || 0; const t = sueltos.find(t => !usados.has(t.id) && t.tipo === tipo && Math.abs(difDias(f, t.fecha)) <= 5 && rm > 0 && (Math.abs(t.monto / rm - 1) <= .1 || (t.cat === r.cat && Math.abs(t.monto / rm - 1) <= .4))); if (t) usados.add(t.id); return !!t; };
+  const empata = (r, f) => { const tipo = r.tipo === 'ingreso' ? 'ingreso' : 'gasto', rm = +r.monto || 0; const t = sueltos.find(t => !usados.has(t.id) && t.tipo === tipo && Math.abs(difDias(f, t.fecha)) <= 5 && rm > 0 && (Math.abs(t.monto / rm - 1) <= .1 || (t.cat === r.cat && Math.abs(t.monto / rm - 1) <= .4))); if (t) usados.add(t.id); return t || null; };
   // Un recurrente recién creado no tiene pendientes de fechas anteriores a cuando lo diste de alta.
   for (const r of S.rec) for (const f of ocurr(r, r.desde && r.desde > d1 ? r.desde : d1, d2)) {
     const c = cta(r.cuenta);
-    const pg = pag.has('r' + r.id + '|' + f) || empata(r, f);
-    ev.push({ f, t: r.tipo === 'ingreso' ? 'ingreso' : (r.sus ? 'sus' : 'fijo'), n: r.nombre, monto: +r.monto, sale: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito') && !pg, carga: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito'), pagado: pg, ref: r.id, fuente: 'rec', enTarjeta: c && c.tipo === 'credito' });
+    // Repetidos: más de un registro ligado a la misma fecha, o uno ligado más otro capturado a mano.
+    const lig = S.mov.filter(t => t.rec === r.id && (t.recF || t.fecha) === f), dup = lig.slice(1).map(t => t.id);
+    if (lig.length) { const m = empata(r, f); if (m) dup.push(m.id); }
+    const pg = lig.length > 0 || !!empata(r, f);
+    ev.push({ f, t: r.tipo === 'ingreso' ? 'ingreso' : (r.sus ? 'sus' : 'fijo'), n: r.nombre, monto: +r.monto, sale: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito') && !pg, carga: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito'), pagado: pg, dup, ref: r.id, fuente: 'rec', enTarjeta: c && c.tipo === 'credito' });
   }
   for (const t of sueltos) if (t.tipo === 'ingreso' && !usados.has(t.id) && t.fecha >= d1 && t.fecha <= d2) ev.push({ f: t.fecha, t: 'ingreso', n: t.nota || catN(t.cat), monto: +t.monto, sale: false, pagado: true, ref: t.id, fuente: 'mov' });
   for (const c of S.compartidos) if (!c.pagado && c.fecha && c.fecha >= d1 && c.fecha <= d2) ev.push({ f: c.fecha, t: c.monto > 0 ? 'cobro' : 'pago', n: (c.monto > 0 ? 'Cobrar a ' : 'Pagar a ') + c.persona, monto: Math.abs(c.monto), sale: c.monto < 0, ref: c.id, fuente: 'comp' });
