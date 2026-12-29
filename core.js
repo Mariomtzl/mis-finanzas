@@ -215,6 +215,13 @@ const TEMP = [
   { m: 10, d: 13, n: 'Buen Fin (aprox.): compra con lista y presupuesto' },
   { m: 11, d: 20, n: 'Aguinaldo: fecha límite de pago' }
 ];
+// Lo que ya pagaste a una tarjeta o préstamo en el ciclo de esa fecha de pago (después del corte, o ±3 semanas en préstamos).
+function pagadoCta(a, f) {
+  let ini, fin;
+  if (a.tipo === 'credito' && a.corte) { const p = pd(f); ini = iso(new Date(p.getFullYear(), p.getMonth(), clampDia(p.getFullYear(), p.getMonth(), a.corte))); if (ini >= f) ini = addM(ini, -1); fin = addM(ini, 1); }
+  else { ini = addD(f, -20); fin = addD(f, 11); }
+  return S.mov.reduce((t, x) => t + (x.tipo === 'transfer' && x.destino === a.id && x.fecha > ini && x.fecha < fin ? +x.monto : 0), 0);
+}
 function eventos(d1, d2) {
   const ev = []; const sal = saldos();
   const pag = new Set(); for (const t of S.mov) { if (t.rec) pag.add('r' + t.rec + '|' + (t.recF || t.fecha)); if (t.recd) pag.add('d' + t.recd + '|' + t.recF); }
@@ -224,9 +231,11 @@ function eventos(d1, d2) {
     for (const a of S.cuentas) {
       if (a.tipo === 'credito') {
         if (a.corte && dd === clampDia(y, m, a.corte)) ev.push({ f, t: 'corte', n: `Corte ${a.nombre}`, monto: 0, sale: false, ref: a.id, fuente: 'cuenta' });
-        if (a.pago && dd === clampDia(y, m, a.pago) && (sal[a.id] || 0) > 0) { const p = pagoNoInt(a); ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: p, sale: p > 0, ref: a.id, fijo: true, fuente: 'cuenta' }); }
-      } else if (a.tipo === 'prestamo' && a.pago && dd === clampDia(y, m, a.pago) && (sal[a.id] || 0) > 0) {
-        ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: Math.min(+a.pagoMensual || 0, sal[a.id]), sale: true, ref: a.id, fijo: true, fuente: 'cuenta' });
+        if (a.pago && dd === clampDia(y, m, a.pago)) { const pg = pagadoCta(a, f); if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' }); else if ((sal[a.id] || 0) > 0) { const p = pagoNoInt(a); ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: p, sale: p > 0, ref: a.id, fijo: true, fuente: 'cuenta' }); } }
+      } else if (a.tipo === 'prestamo' && a.pago && dd === clampDia(y, m, a.pago)) {
+        const pg = pagadoCta(a, f);
+        if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' });
+        else if ((sal[a.id] || 0) > 0) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: Math.min(+a.pagoMensual || 0, sal[a.id]), sale: true, ref: a.id, fijo: true, fuente: 'cuenta' });
       }
     }
     for (const x of S.recordatorios) {
@@ -236,11 +245,15 @@ function eventos(d1, d2) {
     for (const t of TEMP) if (t.m === m && t.d === dd) ev.push({ f, t: 'temp', n: t.n, monto: 0, sale: false, fuente: 'temp' });
     d.setDate(dd + 1);
   }
+  // Movimientos capturados a mano (sin ligar al recurrente) que corresponden a una fecha programada: cuentan como cobrado/pagado.
+  const usados = new Set(), sueltos = S.mov.filter(t => !t.rec && !t.recd && (t.tipo === 'ingreso' || t.tipo === 'gasto') && t.fecha >= addD(d1, -6) && t.fecha <= addD(d2, 6));
+  const empata = (r, f) => { const tipo = r.tipo === 'ingreso' ? 'ingreso' : 'gasto', rm = +r.monto || 0; const t = sueltos.find(t => !usados.has(t.id) && t.tipo === tipo && Math.abs(difDias(f, t.fecha)) <= 5 && rm > 0 && (Math.abs(t.monto / rm - 1) <= .1 || (t.cat === r.cat && Math.abs(t.monto / rm - 1) <= .4))); if (t) usados.add(t.id); return !!t; };
   for (const r of S.rec) for (const f of ocurr(r, d1, d2)) {
     const c = cta(r.cuenta);
-    const pg = pag.has('r' + r.id + '|' + f);
+    const pg = pag.has('r' + r.id + '|' + f) || empata(r, f);
     ev.push({ f, t: r.tipo === 'ingreso' ? 'ingreso' : (r.sus ? 'sus' : 'fijo'), n: r.nombre, monto: +r.monto, sale: r.tipo !== 'ingreso' && (!c || c.tipo === 'debito') && !pg, pagado: pg, ref: r.id, fuente: 'rec', enTarjeta: c && c.tipo === 'credito' });
   }
+  for (const t of sueltos) if (t.tipo === 'ingreso' && !usados.has(t.id) && t.fecha >= d1 && t.fecha <= d2) ev.push({ f: t.fecha, t: 'ingreso', n: t.nota || catN(t.cat), monto: +t.monto, sale: false, pagado: true, ref: t.id, fuente: 'mov' });
   for (const c of S.compartidos) if (!c.pagado && c.fecha && c.fecha >= d1 && c.fecha <= d2) ev.push({ f: c.fecha, t: c.monto > 0 ? 'cobro' : 'pago', n: (c.monto > 0 ? 'Cobrar a ' : 'Pagar a ') + c.persona, monto: Math.abs(c.monto), sale: c.monto < 0, ref: c.id, fuente: 'comp' });
   return ev.sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : 0);
 }
@@ -256,7 +269,7 @@ function quincenas(y, m) {
   const d1 = iso(new Date(y, m, 1)), d2 = iso(new Date(y, m + 1, 0)), dm = diasMes(y, m);
   const ev = eventos(d1, d2), ing = ingresoMensual();
   const q = f => pd(f).getDate() <= 15 ? 0 : 1;
-  const iq = [0, 0], sq = [0, 0], ingE = ev.filter(e => e.t === 'ingreso');
+  const iq = [0, 0], sq = [0, 0], ingE = ev.filter(e => e.t === 'ingreso' && e.fuente !== 'mov');
   ingE.forEach(e => iq[q(e.f)] += e.monto);
   if (!iq[0] && !iq[1]) { iq[0] = iq[1] = ing / 2; }
   const sale = ev.filter(e => e.sale); sale.forEach(e => sq[q(e.f)] += e.monto);
