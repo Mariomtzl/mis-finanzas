@@ -375,6 +375,7 @@ function pintarQA() {
   const q = QA, S = F.S, cats = q.tipo === 'ingreso' ? F.CI : F.CG, ac = F.cta(q.cuenta), favs = q.tipo === 'transfer' ? [] : favoritos(q.tipo);
   $('#qa').innerHTML = `<div class="seg">${[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transfer', 'Pago o traspaso']].map(([k, l]) => `<button type="button" class="${q.tipo === k ? 'on' : ''}" data-qa="tipo" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="monto ${q.tipo === 'gasto' ? 'g' : q.tipo === 'ingreso' ? 'i' : ''}" id="qaMonto" aria-live="polite">${montoTxt()}</div>
+  ${q.tipo === 'transfer' ? '' : `<div class="chips" style="margin-top:2px" aria-label="Cuenta">${S.cuentas.filter(a => a.tipo === 'debito' || a.tipo === 'credito').map(a => `<button type="button" class="chip ${q.cuenta === a.id ? 'on' : ''}" data-qa="cta" data-v="${esc(a.id)}">${esc(a.nombre)}</button>`).join('')}</div>`}
   ${q.tipo === 'transfer' ? '' : `<form data-form="qaTexto"><input type="text" id="qaTexto" value="${esc(q.texto || '')}" placeholder="Nota: Oxxo, Uber, renta…" autocomplete="off" enterkeyhint="done" aria-label="Nota"></form>`}
   ${q.otros && q.otros.length ? `<div class="chips" style="margin-top:6px"><span class="small mute" style="align-self:center;white-space:nowrap">${q.monto ? '¿Otro total?' : '¿Cuál es el total?'}</span>${q.otros.map(v => `<button type="button" class="chip" data-qa="setm" data-v="${v}">${$m(v)}</button>`).join('')}</div>` : ''}
   ${favs.length ? `<div class="chips" style="margin-top:6px">${favs.map(t => `<button type="button" class="chip" data-qa="fav" data-id="${esc(t.id)}">${esc(t.nota)} ${$0(t.monto)}</button>`).join('')}</div>` : ''}
@@ -401,6 +402,7 @@ function pintarQA() {
     }
     const nt = $('#qaNota'); if (nt) nt.value = QA.nota;
     $('#qaMonto').textContent = montoTxt();
+    document.querySelectorAll('[data-qa="cta"]').forEach(b => b.classList.toggle('on', b.dataset.v === QA.cuenta));
     document.querySelectorAll('#qa .cats button').forEach(b => b.classList.toggle('sug', b.dataset.v === QA.sug));
   };
 }
@@ -1108,6 +1110,7 @@ document.addEventListener('click', e => {
       case 'cat': guardarQA(v); break;
       case 'fav': { const t = F.S.mov.find(x => x.id === q.dataset.id); if (t) guardarQA(t.cat, { monto: String(t.monto), nota: t.nota, cuenta: t.cuenta || QA.cuenta, tipo: t.tipo === 'interes' ? 'gasto' : t.tipo }); break; }
       case 'texto': FORM.qaTexto(); break;
+      case 'cta': QA.cuenta = v; pintarQA(); break;
       case 'guardarT': guardarTransfer(); break;
     }
     return;
