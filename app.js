@@ -84,7 +84,7 @@ function movItem(t) {
 const EVC = { pago: 'Pago', corte: 'Corte', ingreso: 'Ingreso', sus: 'Suscripción', fijo: 'Gasto fijo', rec: 'Recordatorio', temp: 'Temporada', cobro: 'Cobro' };
 function evItem(e, conIcs = false, i = 0) {
   const pagable = (e.fuente === 'rec' || e.fuente === 'recordatorio') && e.monto > 0;
-  return `<div class="item" style="${e.pagado ? 'opacity:.6' : ''}"><span class="dot ev-${e.t}" style="width:12px;height:12px;border-radius:6px"></span><span class="t"><b>${esc(e.n)}</b><span>${EVC[e.t]} · ${F.fLarga(e.f)}${e.enTarjeta ? ' · se carga a tarjeta' : ''}${e.pagado ? ` · <span class="pos">✓ ${e.t === 'ingreso' ? 'Cobrado' : 'Pagado'}</span>` : ''}</span></span>${e.monto ? `<b class="num ${e.t === 'ingreso' || e.t === 'cobro' ? 'pos' : ''}">${$0(e.monto)}</b>` : ''}${pagable && !e.pagado ? `<button class="chip" data-act="pagarEv" data-fuente="${e.fuente}" data-ref="${esc(e.ref)}" data-f="${e.f}">${e.t === 'ingreso' ? 'Cobrar' : 'Pagar'}</button>` : ''}${e.fuente === 'recordatorio' ? `<button class="iconbtn" data-act="quitarRecd" data-ref="${esc(e.ref)}" aria-label="Quitar recordatorio">${ico('x')}</button>` : ''}${conIcs ? `<button class="iconbtn" data-act="icsUno" data-i="${i}" aria-label="Agregar a mi calendario">${ico('cal')}</button>` : ''}</div>`;
+  return `<div class="item" style="${e.pagado ? 'opacity:.6' : ''}"><span class="dot ev-${e.t}" style="width:12px;height:12px;border-radius:6px"></span><span class="t"><b>${esc(e.n)}</b><span>${EVC[e.t]} · ${F.fLarga(e.f)}${e.enTarjeta ? ' · se carga a tarjeta' : ''}${e.pagado ? ` · <span class="pos">✓ ${e.t === 'ingreso' ? 'Cobrado' : 'Pagado'}</span>` : ''}</span></span>${e.monto ? `<b class="num ${e.t === 'ingreso' || e.t === 'cobro' ? 'pos' : ''}">${$0(e.monto)}</b>` : e.porDefinir ? '<span class="small mute">Por definir</span>' : ''}${pagable && !e.pagado ? `<button class="chip" data-act="pagarEv" data-fuente="${e.fuente}" data-ref="${esc(e.ref)}" data-f="${e.f}">${e.t === 'ingreso' ? 'Cobrar' : 'Pagar'}</button>` : ''}${e.fuente === 'recordatorio' ? `<button class="iconbtn" data-act="quitarRecd" data-ref="${esc(e.ref)}" aria-label="Quitar recordatorio">${ico('x')}</button>` : ''}${conIcs ? `<button class="iconbtn" data-act="icsUno" data-i="${i}" aria-label="Agregar a mi calendario">${ico('cal')}</button>` : ''}</div>`;
 }
 function ring(v, max = 100, color = 'var(--ink)') {
   const r = 38, c = 2 * Math.PI * r, p = F.clamp(v / max, 0, 1);
@@ -432,6 +432,11 @@ function guardarQA(cat, o = {}) {
   const S = F.S, q = { ...QA, ...o }, monto = Math.round(parseFloat(q.monto) * 100) / 100;
   if (!(monto > 0)) { const el = $('#qaMonto'); if (el) { el.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], 240); } toast('Primero escribe el monto'); return; }
   let tipo = q.tipo; if (tipo === 'gasto' && cat === 'intereses') tipo = 'interes';
+  { // Confirmación antes de guardar; aviso extra si es un ingreso en tarjeta de crédito.
+    const ac = F.cta(q.cuenta), tc = ac && ac.tipo === 'credito' && tipo === 'ingreso', nota = String(q.nota || '').trim();
+    const msg = `${tc ? `⚠️ Vas a registrar un INGRESO en tu tarjeta de crédito ${ac.nombre}. Normalmente los ingresos van a tu cuenta de débito.\n\n` : ''}¿Seguro que quieres guardar este ${tipo === 'ingreso' ? 'ingreso' : 'gasto'}?\n\n${$m(monto)} · ${F.catN(cat)}\nCuenta: ${ac ? ac.nombre : 'Efectivo'}${nota ? '\nNota: ' + nota : ''}`;
+    if (!confirm(msg)) return;
+  }
   const t = { id: F.uid(), fecha: q.fecha || F.HOY(), tipo, monto, cat, cuenta: q.cuenta || '', nota: String(q.nota || '').trim() }, extra = [];
   if (q.ded && tipo !== 'ingreso') t.ded = true;
   if (q.link) Object.assign(t, q.link);
@@ -1134,7 +1139,10 @@ document.addEventListener('change', e => {
 window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t !== tab && VIEWS[t]) go(t); });
 
 /* ---------- Arranque ---------- */
-F.cargar(); F.procesarRec(); F.guardar();
+F.cargar();
+// Una sola vez: pagos a tus tarjetas/cuentas que quedaron como gasto (p. ej. importados) pasan a ser pagos/traspasos.
+if (!F.S.ajustes.migPagos) { let n = 0; for (const t of F.S.mov) { if (t.tipo !== 'gasto' || t.rec || t.msi || F.esDeuda(F.cta(t.cuenta))) continue; const d = ctaEnTexto(t.nota || '', t.cuenta); if (d) { t.tipo = 'transfer'; t.destino = d.id; delete t.cat; n++; } } F.S.ajustes.migPagos = 1; F.invalidar(); if (n) setTimeout(() => toast(`Corregí ${n} pago${n === 1 ? '' : 's'} a tus cuentas que estaban como gasto`), 800); }
+F.procesarRec(); F.guardar();
 const h0 = location.hash.slice(1); if (VIEWS[h0] && h0 !== 'bienvenida') tab = h0;
 render();
 const p = new URLSearchParams(location.search).get('nuevo') || (/^#nuevo-(gasto|ingreso)$/.test(location.hash) ? location.hash.slice(7) : '');

@@ -233,7 +233,7 @@ function eventos(d1, d2) {
     for (const a of S.cuentas) {
       if (a.tipo === 'credito') {
         if (a.corte && dd === clampDia(y, m, a.corte)) ev.push({ f, t: 'corte', n: `Corte ${a.nombre}`, monto: 0, sale: false, ref: a.id, fuente: 'cuenta' });
-        if (a.pago && dd === clampDia(y, m, a.pago)) { const pg = pagadoCta(a, f); if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, carga: true, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' }); else if ((sal[a.id] || 0) > 0) { const p = proxPagoTC(a) < f ? msiDe(a.id).reduce((t, x) => { const i = msiInfo(x, f); return t + (i.rest > 0 ? i.mensual : 0); }, 0) : pagoNoInt(a, f); ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: p, sale: p > 0, ref: a.id, fijo: true, fuente: 'cuenta' }); } }
+        if (a.pago && dd === clampDia(y, m, a.pago)) { const pg = pagadoCta(a, f); if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, carga: true, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' }); else if ((sal[a.id] || 0) > 0) { const p = proxPagoTC(a) < f ? msiDe(a.id).reduce((t, x) => { const i = msiInfo(x, f); return t + (i.rest > 0 ? i.mensual : 0); }, 0) : pagoNoInt(a, f); ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: p, sale: p > 0, porDefinir: !p && proxPagoTC(a) < f, ref: a.id, fijo: true, fuente: 'cuenta' }); } }
       } else if (a.tipo === 'prestamo' && a.pago && dd === clampDia(y, m, a.pago)) {
         const pg = pagadoCta(a, f);
         if (pg) ev.push({ f, t: 'pago', n: `Pago ${a.nombre}`, monto: pg, sale: false, carga: true, pagado: true, ref: a.id, fijo: true, fuente: 'cuenta' });
