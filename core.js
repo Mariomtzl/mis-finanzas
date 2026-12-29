@@ -253,30 +253,53 @@ function saturacion(d1, d2) {
 }
 const nivelSat = p => p < .5 ? ['Ligero', 'p-ok'] : p < .75 ? ['Moderado', 'p-w'] : p < .9 ? ['Apretado', 'p-bad'] : ['Saturado', 'p-bad'];
 function quincenas(y, m) {
-  const d1 = iso(new Date(y, m, 1)), d2 = iso(new Date(y, m + 1, 0));
+  const d1 = iso(new Date(y, m, 1)), d2 = iso(new Date(y, m + 1, 0)), dm = diasMes(y, m);
   const ev = eventos(d1, d2), ing = ingresoMensual();
   const q = f => pd(f).getDate() <= 15 ? 0 : 1;
-  const iq = [0, 0], sq = [0, 0];
-  ev.filter(e => e.t === 'ingreso').forEach(e => iq[q(e.f)] += e.monto);
+  const iq = [0, 0], sq = [0, 0], ingE = ev.filter(e => e.t === 'ingreso');
+  ingE.forEach(e => iq[q(e.f)] += e.monto);
   if (!iq[0] && !iq[1]) { iq[0] = iq[1] = ing / 2; }
   const sale = ev.filter(e => e.sale); sale.forEach(e => sq[q(e.f)] += e.monto);
-  const r = [sq[0] / (iq[0] || 1), sq[1] / (iq[1] || 1)];
-  const pesada = r[0] >= r[1] ? 0 : 1, ligera = 1 - pesada, sug = [];
-  if (r[pesada] > .55 && r[pesada] - r[ligera] > .15) {
-    const ingD = ev.filter(e => e.t === 'ingreso' && q(e.f) === ligera).map(e => pd(e.f).getDate());
-    const objetivo = ingD.length ? Math.min(ingD[0] + 1, diasMes(y, m)) : (ligera === 0 ? 2 : 17);
-    const cand = sale.filter(e => q(e.f) === pesada && e.monto > 0).sort((a, b) => b.monto - a.monto);
-    const s = sq.slice();
-    for (const e of cand) {
-      if (sug.length >= 3) break;
-      const ns = s.slice(); ns[pesada] -= e.monto; ns[ligera] += e.monto;
-      const nr = [ns[0] / (iq[0] || 1), ns[1] / (iq[1] || 1)];
-      if (nr[ligera] > nr[pesada] + .1) continue;
-      s[0] = ns[0]; s[1] = ns[1];
-      sug.push({ e, dia: objetivo, antes: r.slice(), despues: nr, como: e.fijo ? (cta(e.ref) && cta(e.ref).tipo === 'credito' ? 'Paga la tarjeta por adelantado ese día (siempre se puede) o pide a tu banco cambiar la fecha.' : 'Pide a tu acreedor cambiar la fecha de pago o adelanta el pago.') : 'Cambia la fecha de cargo o domiciliación con el proveedor.' });
+  // Pagos que marcaste como "no se puede mover": se saltan y se propone otro.
+  const fijos = S.ajustes.noMover || [], libre = e => !fijos.some(x => x.k === (e.ref || e.n));
+  const como = e => e.fijo ? (cta(e.ref) && cta(e.ref).tipo === 'credito' ? 'Paga la tarjeta por adelantado ese día (siempre se puede) o pide a tu banco cambiar la fecha.' : 'Pide a tu acreedor cambiar la fecha de pago o adelanta el pago.') : 'Cambia la fecha de cargo o domiciliación con el proveedor.';
+  // Si solo una quincena recibe ingreso (cobras una vez al mes), ambas se miden contra el ingreso del mes.
+  const unico = !iq[0] !== !iq[1], tot = iq[0] + iq[1] || 1, den = unico ? [tot, tot] : [iq[0] || 1, iq[1] || 1];
+  const r = [sq[0] / den[0], sq[1] / den[1]], sug = [];
+  let pesada = r[0] >= r[1] ? 0 : 1, apartar = null, cobro = null;
+  if (unico) {
+    // Lo apretado es la semana antes de cobrar: sugiere pasar esos pagos al día siguiente del cobro.
+    cobro = Math.min(...ingE.map(e => pd(e.f).getDate()));
+    const antes = e => { let df = cobro - pd(e.f).getDate(); if (df <= 0) df += dm; return df >= 1 && df <= 7; };
+    const cand = sale.filter(e => e.monto > 0 && antes(e)).sort((a, b) => b.monto - a.monto);
+    for (const e of cand.filter(libre)) { if (sug.length >= 3) break; sug.push({ e, dia: Math.min(cobro + 1, dm), como: como(e) }); }
+    const resto = cand.filter(e => !libre(e)).reduce((t, e) => t + e.monto, 0);
+    if (!sug.length && resto > 0) apartar = { monto: resto, dia: cobro, de: Math.max(1, cobro - 7), a: cobro - 1 };
+  } else {
+    const ligera = 1 - pesada;
+    if (r[pesada] > .55 && r[pesada] - r[ligera] > .15) {
+      const ingD = ingE.filter(e => q(e.f) === ligera).map(e => pd(e.f).getDate());
+      const objetivo = ingD.length ? Math.min(ingD[0] + 1, dm) : (ligera === 0 ? 2 : 17);
+      const cand = sale.filter(e => q(e.f) === pesada && e.monto > 0 && libre(e)).sort((a, b) => b.monto - a.monto);
+      const s = sq.slice();
+      for (const e of cand) {
+        if (sug.length >= 3) break;
+        const ns = s.slice(); ns[pesada] -= e.monto; ns[ligera] += e.monto;
+        const nr = [ns[0] / den[0], ns[1] / den[1]];
+        if (nr[ligera] > nr[pesada] + .1) {
+          // Una tarjeta se puede adelantar en parte: propone solo lo que empareja las quincenas.
+          if (!(cta(e.ref) && cta(e.ref).tipo === 'credito')) continue;
+          const x = Math.floor((s[pesada] / den[pesada] - s[ligera] / den[ligera]) / (1 / den[pesada] + 1 / den[ligera]) / 100) * 100; if (x < 500) continue;
+          const ps = s.slice(); ps[pesada] -= x; ps[ligera] += x; s[0] = ps[0]; s[1] = ps[1];
+          sug.push({ e, dia: objetivo, parcial: x, antes: r.slice(), despues: [ps[0] / den[0], ps[1] / den[1]], como: 'Haz un pago anticipado por esa parte; el resto lo pagas en tu fecha normal.' }); continue;
+        }
+        s[0] = ns[0]; s[1] = ns[1];
+        sug.push({ e, dia: objetivo, antes: r.slice(), despues: nr, como: como(e) });
+      }
+      if (!sug.length) { const falta = sq[pesada] - .55 * den[pesada]; if (falta > 0) apartar = { monto: falta, dia: ingD.length ? ingD[0] : (ligera === 0 ? 1 : 16), de: pesada === 0 ? 1 : 16, a: pesada === 0 ? 15 : dm }; }
     }
   }
-  return { iq, sq, r, pesada, sug };
+  return { iq, sq, r, pesada, sug, apartar, unico, cobro, fijos };
 }
 function proxNomina() {
   const e = eventos(addD(HOY(), 1), addD(HOY(), 45)).find(x => x.t === 'ingreso' && !x.pagado);
@@ -399,7 +422,7 @@ function reporte(k, a, b) {
   if (T.int > 0) plan.push('Paga el total para no generar intereses (no solo el mínimo) en la fecha límite de cada tarjeta.');
   const ds = deudas(); if (ds.length) { const t = ds.slice().sort((a, b) => b.tasa - a.tasa)[0]; plan.push(`Cualquier peso extra va a ${t.nombre} (${t.tasa}% anual), tu deuda más cara.`); }
   const meta = S.metas.find(x => +x.ahorrado < +x.objetivo); if (meta && ing > gastoT) plan.push(`Manda ${$0((ing - gastoT) * .5 * factor)} al mes a tu meta "${meta.nombre}".`);
-  const q = quincenas(new Date().getFullYear(), new Date().getMonth()); if (q.sug.length) plan.push(`Tu ${q.pesada ? 'segunda' : 'primera'} quincena está más cargada (${pct(q.r[q.pesada])} del ingreso). Revisa "Fechas" para mover pagos.`);
+  const q = quincenas(new Date().getFullYear(), new Date().getMonth()); if (q.sug.length) plan.push(q.unico ? `Tienes pagos en la semana antes de tu cobro del día ${q.cobro}. Revisa "Fechas" para moverlos.` : `Tu ${q.pesada ? 'segunda' : 'primera'} quincena está más cargada (${pct(q.r[q.pesada])} del ingreso). Revisa "Fechas" para mover pagos.`);
   // Serie
   let serie = [];
   if (k === 'seis') serie = mesesAtras(5).concat([[mesIni(), HOY()]]).map(([a, b]) => { const s = sumas(movRango(a, b)); return { l: MESC[pd(a).getMonth()], g: s.gas + s.int, i: s.ing }; });
