@@ -124,7 +124,7 @@ VIEWS.inicio = () => {
     ${sd.acciones.length ? `<ul class="small" style="margin:12px 0 0;padding-left:18px">${sd.acciones.map(a => `<li>${esc(a.a)} <span class="mute">(${esc(a.d)})</span></li>`).join('')}</ul>` : ''}</div>`;
   const av = [];
   for (const { t, r } of recMalos()) av.push(`Tu <b>${esc(r.nombre)}</b> se registró el ${F.fCorta(t.fecha)}, pero no cae en esa fecha. <button class="chip" data-act="quitarRecMal" data-id="${esc(t.id)}">Quitar</button>`);
-  { const n = S.mov.filter(t => t.tipo === 'gasto' && t.cat === 'otros').length; if (n) av.push(`Tienes <b>${n}</b> gasto${n === 1 ? '' : 's'} en "Otros". <button class="chip" data-act="revOtros">Revisar</button>`); }
+  { const n = S.mov.filter(t => t.tipo === 'gasto' && t.cat === 'otros' && !t.otrosOk).length; if (n) av.push(`Tienes <b>${n}</b> gasto${n === 1 ? '' : 's'} en "Otros". <button class="chip" data-act="revOtros">Revisar</button>`); }
   for (const p of F.presupMes()) if (p.p >= .8) av.push(`<b>${esc(F.catN(p.c))}</b>: llevas ${$0(p.g)} de ${$0(p.lim)} (${pct(p.p)}) del presupuesto.`);
   for (const e of F.eventos(hoy, F.addD(hoy, 3)).filter(e => e.sale)) av.push(`<b>${esc(e.n)}</b> ${e.f === hoy ? 'hoy' : F.fLarga(e.f)}: ${$0(e.monto)}.`);
   for (const d of S.deseos) if (Date.now() - new Date(d.fecha) >= 72 * 36e5) av.push(`Pasaron 72 h desde que quisiste <b>${esc(d.nombre)}</b>. ¿Todavía lo quieres?`);
@@ -843,6 +843,24 @@ function importar() {
     pintarImp();
   };
 }
+// Revisar "Otros": la app sugiere la categoría (historial o palabras clave) y tú confirmas.
+function sugOtros(t) {
+  const nn = F.norm(t.nota || '').trim(), w = nn.split(' ')[0]; if (!nn) return '';
+  let parcial = '';
+  for (let i = F.S.mov.length - 1; i >= 0; i--) { const x = F.S.mov[i]; if (x === t || !x.nota || x.tipo !== 'gasto' || !x.cat || x.cat === 'otros') continue; const xn = F.norm(x.nota).trim(); if (xn === nn) return x.cat; if (!parcial && w.length > 2 && xn.split(' ')[0] === w) parcial = x.cat; }
+  if (parcial) return parcial; const c = F.categorizar(t.nota, 'gasto'); return c && c !== 'otros' ? c : '';
+}
+function recatOtros(id, v) {
+  const S = F.S, t = S.mov.find(x => x.id === id); if (!t || !v || v === 'otros') return; const n = F.norm(t.nota || '');
+  const af = S.mov.filter(x => x.tipo === 'gasto' && x.cat === 'otros' && (x.id === t.id || (n && F.norm(x.nota || '') === n))); af.forEach(x => { x.cat = v; if (v === 'intereses') x.tipo = 'interes'; });
+  F.invalidar(); F.guardar(); render(); pintarOtros();
+  toast(`${af.length} movimiento${af.length === 1 ? '' : 's'} → ${F.catN(v)}`, () => { af.forEach(x => { x.cat = 'otros'; x.tipo = 'gasto'; }); F.invalidar(); F.guardar(); render(); pintarOtros(); });
+}
+function pintarOtros() {
+  const L = F.S.mov.filter(t => t.tipo === 'gasto' && t.cat === 'otros' && !t.otrosOk).sort((a, b) => a.fecha < b.fecha ? 1 : -1).slice(0, 150), conSug = L.filter(t => sugOtros(t)).length;
+  const html = `<h2>Revisar "Otros"</h2><p class="small mute">Te sugiero la categoría de cada gasto. Confirma con ✓ Sí, o toca "Es Otros" si de verdad va ahí. Los que tengan la misma nota se cambian juntos.</p>${conSug > 1 ? `<button class="btn pri full" data-act="otrosTodas">✓ Aceptar todas las sugerencias (${conSug})</button>` : ''}<div class="card" style="padding-block:4px;margin-top:10px"><div class="lista">${L.map(t => { const c = sugOtros(t); return `<div class="item" style="flex-wrap:wrap"><span class="t"><b>${esc(t.nota || 'Sin nota')}</b><span>${F.fLarga(t.fecha)} · ${$m(t.monto)}</span></span><div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${c ? `<span class="small">¿Es <b>${esc(F.catN(c))}</b>?</span><button class="chip" data-act="otrosSi" data-id="${esc(t.id)}" data-v="${c}">✓ Sí</button>` : ''}<button class="chip" data-act="otrosOk" data-id="${esc(t.id)}">Es Otros</button><select data-recat="${esc(t.id)}" style="max-width:45%" aria-label="Elegir otra categoría">${opt('otros', c ? 'Otra…' : 'Elegir categoría…', 'otros')}${F.CG.filter(x => x.id !== 'otros').map(x => opt(x.id, F.catN(x.id), '')).join('')}</select></div></div>`; }).join('') || '<div class="empty small">Listo: no quedan gastos por revisar en Otros.</div>'}</div></div>`;
+  const q = document.querySelector('.sheet #revO'); if (q) q.innerHTML = html; else abrir(`<div id="revO">${html}</div>`);
+}
 // "PAGO TARJETA BBVA", "TRASPASO A FONDO…": si el texto nombra otra de tus cuentas, es un pago/traspaso, no un gasto.
 const GENERICAS = new Set(['tc', 'tdc', 'tarjeta', 'credito', 'cuenta', 'debito', 'de', 'la', 'el', 'mx', 'mexico', 'ahorro', 'nomina']);
 function ctaEnTexto(desc, excluir) {
@@ -862,8 +880,10 @@ function filasImp() {
       else { const c = Math.abs(parseMonto(r[I.cC])), a = Math.abs(parseMonto(r[I.cA])); if (c) { tipo = 'gasto'; monto = c; } else if (a) { tipo = 'ingreso'; monto = a; } else continue; }
       const key = `${fecha}|${Math.round(monto * 100)}|${F.norm(desc).slice(0, 24)}`;
       if (keys.has(key)) { dup++; continue; } keys.add(key); I.n++;
-      if (F.esDeuda(ac) && tipo === 'ingreso') out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: '', destino: ac.id, nota: desc || 'Pago recibido', imp: key });
-      else if (tipo === 'gasto' && !F.esDeuda(ac) && ctaEnTexto(desc, I.cuenta)) out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: I.cuenta, destino: ctaEnTexto(desc, I.cuenta).id, nota: desc.slice(0, 60), imp: key });
+      // El mismo pago puede venir en el estado del débito y en el de la tarjeta: se cuenta una sola vez.
+      const gemelo = (dest, conCuenta) => [...S.mov, ...out].find(t => t.tipo === 'transfer' && t.destino === dest && Math.abs(t.monto - monto) < .01 && Math.abs(F.difDias(t.fecha, fecha)) <= 3 && (conCuenta ? !!t.cuenta : !t.cuenta) && !t._merge);
+      if (F.esDeuda(ac) && tipo === 'ingreso') { if (gemelo(ac.id, true)) { dup++; I.n--; continue; } out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: '', destino: ac.id, nota: desc || 'Pago recibido', imp: key }); }
+      else if (tipo === 'gasto' && !F.esDeuda(ac) && ctaEnTexto(desc, I.cuenta)) { const dst = ctaEnTexto(desc, I.cuenta).id, g = gemelo(dst, false); out.push({ id: F.uid(), fecha, tipo: 'transfer', monto, cuenta: I.cuenta, destino: dst, nota: desc.slice(0, 60), imp: key, ...(g ? { _merge: g.id } : {}) }); }
       else { const cat = F.categorizar(desc, tipo); out.push({ id: F.uid(), fecha, tipo: cat === 'intereses' && tipo === 'gasto' ? 'interes' : tipo, monto, cat, cuenta: I.cuenta, nota: desc.slice(0, 60), imp: key }); }
     }
   }
@@ -1006,8 +1026,10 @@ const ACT = {
   recTipo: d => { const f = $('form[data-form="rec"]'); const r = d.id ? F.S.rec.find(x => x.id === d.id) : null; if (r) { r.tipo = d.v; r.cat = d.v === 'ingreso' ? 'nomina' : 'servicios'; formRec(d.id); } else { formRec(); const nf = $('form[data-form="rec"]'); nf.tipo.value = d.v; $$('[data-act="recTipo"]').forEach(b => b.classList.toggle('on', b.dataset.v === d.v)); nf.cat.innerHTML = catOpt(d.v === 'ingreso' ? 'nomina' : 'servicios', d.v); } },
   borrarRec: d => { F.S.rec = F.S.rec.filter(x => x.id !== d.id); cerrar(); cambio(); },
   quitarDup: d => { const ids = new Set(String(d.ids).split(',')), quit = F.S.mov.filter(t => ids.has(t.id)); F.S.mov = F.S.mov.filter(t => !ids.has(t.id)); cambio(); toast(`Quité ${quit.length} registro${quit.length === 1 ? '' : 's'} repetido${quit.length === 1 ? '' : 's'}`, () => { F.S.mov.push(...quit); cambio(); }); },
-  revOtros: () => { const L = F.S.mov.filter(t => t.tipo === 'gasto' && t.cat === 'otros').sort((a, b) => a.fecha < b.fecha ? 1 : -1).slice(0, 150);
-    abrir(`<h2>Revisar "Otros"</h2><p class="small mute">Elige la categoría correcta. Los que tengan la misma nota se cambian juntos.</p><div class="card" style="padding-block:4px"><div class="lista">${L.map(t => `<div class="item" data-ro="${esc(t.id)}"><span class="t"><b>${esc(t.nota || 'Sin nota')}</b><span>${F.fLarga(t.fecha)} · ${$m(t.monto)}</span></span><select data-recat="${esc(t.id)}" style="max-width:45%" aria-label="Categoría">${catOpt('otros', 'gasto')}</select></div>`).join('') || '<div class="empty small">No hay gastos en Otros.</div>'}</div></div>`); },
+  revOtros: () => pintarOtros(),
+  otrosSi: d => recatOtros(d.id, d.v),
+  otrosOk: d => { const S = F.S, t = S.mov.find(x => x.id === d.id); if (!t) return; const n = F.norm(t.nota || ''), af = S.mov.filter(x => x.tipo === 'gasto' && x.cat === 'otros' && !x.otrosOk && (x.id === t.id || (n && F.norm(x.nota || '') === n))); af.forEach(x => x.otrosOk = true); F.guardar(); render(); pintarOtros(); toast('Se queda en Otros', () => { af.forEach(x => delete x.otrosOk); F.guardar(); render(); pintarOtros(); }); },
+  otrosTodas: () => { const S = F.S, cambios = []; for (const t of S.mov.filter(x => x.tipo === 'gasto' && x.cat === 'otros' && !x.otrosOk)) { const c = sugOtros(t); if (c) cambios.push([t, c]); } for (const [t, c] of cambios) { t.cat = c; if (c === 'intereses') t.tipo = 'interes'; } F.invalidar(); F.guardar(); render(); pintarOtros(); toast(`${cambios.length} gasto${cambios.length === 1 ? '' : 's'} recategorizado${cambios.length === 1 ? '' : 's'}`, () => { for (const [t] of cambios) { t.cat = 'otros'; t.tipo = 'gasto'; } F.invalidar(); F.guardar(); render(); pintarOtros(); }); },
   quitarRecd: d => { const S = F.S, i = S.recordatorios.findIndex(x => x.id === d.ref); if (i < 0) return; const [x] = S.recordatorios.splice(i, 1); cambio(); toast('Recordatorio quitado', () => { F.S.recordatorios.splice(i, 0, x); cambio(); }); },
   borrarSimple: d => { const k = ARR[d.kind]; F.S[k] = F.S[k].filter(x => x.id !== d.id); cerrar(); cambio(); },
   compPagado: d => { const c = F.S.compartidos.find(x => x.id === d.id); if (c) c.pagado = true; cerrar(); cambio(); toast('Marcado como saldado'); },
@@ -1034,7 +1056,7 @@ const ACT = {
   borrarEjemplo: () => { F.set(F.base()); F.S.inicio = true; F.guardar(); go('inicio'); formCuenta(null, 'debito'); },
   borrarTodo: () => { F.set(F.base()); F.guardar(); cerrar(); go('inicio'); toast('Datos borrados'); },
   importar,
-  impOk: () => { const { out } = filasImp(); F.S.mov.push(...out);  cerrar(); cambio(); toast(`${out.length} movimientos importados`, () => { const ids = new Set(out.map(x => x.id)); F.S.mov = F.S.mov.filter(x => !ids.has(x.id)); cambio(); }); }
+  impOk: () => { const { out: todo } = filasImp(), out = []; for (const x of todo) { const g = x._merge && F.S.mov.find(t => t.id === x._merge); if (g) g.cuenta = x.cuenta; else { delete x._merge; out.push(x); } } F.S.mov.push(...out);  cerrar(); cambio(); toast(`${out.length} movimientos importados`, () => { const ids = new Set(out.map(x => x.id)); F.S.mov = F.S.mov.filter(x => !ids.has(x.id)); cambio(); }); }
 };
 const FORM = {
   qaTexto: () => { const t = $('#qaTexto'); if (t) t.blur(); },
@@ -1135,9 +1157,7 @@ document.addEventListener('change', e => {
   if (el.dataset.qf && QA) { const k = el.dataset.qf; QA[k] = el.type === 'checkbox' ? el.checked : el.value; if (k === 'cuenta' || k === 'destino') { QA.abierto = !!el.closest('details'); pintarQA(); } return; }
   if (el.dataset.imp && IMP) { const k = el.dataset.imp, L = IMP.lotes[+el.dataset.l]; L[k] = el.type === 'checkbox' ? el.checked : k === 'cuenta' ? el.value : +el.value; if (k === 'cuenta') { const a = F.cta(el.value); L.posGasto = !!(a && a.tipo === 'credito'); } pintarImp(); return; }
   if (el.dataset.rango) { if (el.value) RANGO[+el.dataset.rango] = el.value; render(); return; }
-  if (el.dataset.recat) { const S = F.S, t = S.mov.find(x => x.id === el.dataset.recat); if (!t) return; const n = F.norm(t.nota || ''), v = el.value; if (v === 'otros') return;
-    const af = S.mov.filter(x => x.tipo === 'gasto' && x.cat === 'otros' && (x.id === t.id || (n && F.norm(x.nota || '') === n))); af.forEach(x => { x.cat = v; if (v === 'intereses') x.tipo = 'interes'; });
-    F.invalidar(); F.guardar(); render(); af.forEach(x => { const r = document.querySelector(`[data-ro="${x.id}"]`); if (r) r.remove(); }); toast(`${af.length} movimiento${af.length === 1 ? '' : 's'} → ${F.catN(v)}`); return; }
+  if (el.dataset.recat) { recatOtros(el.dataset.recat, el.value); return; }
   if (el.dataset.presup) { const v = num(el.value); if (v > 0) F.S.presup[el.dataset.presup] = v; else delete F.S.presup[el.dataset.presup]; F.guardar(); render(); return; }
   if (el.dataset.actInput === 'extraD') { extraDeuda = Math.max(0, num(el.value)); render(); return; }
   if (el.dataset.actInput === 'r52b') { F.S.reto52.base = Math.max(1, num(el.value)); cambio(); return; }
@@ -1148,7 +1168,11 @@ window.addEventListener('hashchange', () => { const t = location.hash.slice(1); 
 /* ---------- Arranque ---------- */
 F.cargar();
 // Una sola vez: pagos a tus tarjetas/cuentas que quedaron como gasto (p. ej. importados) pasan a ser pagos/traspasos.
-if (!F.S.ajustes.migPagos) { let n = 0; for (const t of F.S.mov) { if (t.tipo !== 'gasto' || t.rec || t.msi || F.esDeuda(F.cta(t.cuenta))) continue; const d = ctaEnTexto(t.nota || '', t.cuenta); if (d) { t.tipo = 'transfer'; t.destino = d.id; delete t.cat; n++; } } F.S.ajustes.migPagos = 1; F.invalidar(); if (n) setTimeout(() => toast(`Corregí ${n} pago${n === 1 ? '' : 's'} a tus cuentas que estaban como gasto`), 800); }
+// Convertir un gasto en pago a tu tarjeta/cuenta no debe mover los saldos que ya cuadraste: se compensa el saldo base del destino.
+const compensaMig = t => { const d = F.cta(t.destino); if (!d) return; d.base = (+d.base || 0) + (F.esDeuda(d) ? +t.monto : -t.monto); t.mig = 1; };
+if (!F.S.ajustes.migPagos) { let n = 0; for (const t of F.S.mov) { if (t.tipo !== 'gasto' || t.rec || t.msi || F.esDeuda(F.cta(t.cuenta))) continue; const d = ctaEnTexto(t.nota || '', t.cuenta); if (d) { t.tipo = 'transfer'; t.destino = d.id; delete t.cat; compensaMig(t); n++; } } F.S.ajustes.migPagos = 1; F.S.ajustes.migPagos2 = 1; F.invalidar(); if (n) setTimeout(() => toast(`Corregí ${n} pago${n === 1 ? '' : 's'} a tus cuentas que estaban como gasto`), 800); }
+// Reparación: la primera versión de la migración no compensaba y descuadraba los saldos de tarjetas y cuentas destino.
+if (!F.S.ajustes.migPagos2) { for (const t of F.S.mov) { if (t.tipo !== 'transfer' || t.mig || !t.cuenta || 'cat' in t || String(t.cuenta).startsWith('inv:') || String(t.destino).startsWith('inv:')) continue; const d = F.cta(t.destino), src = F.cta(t.cuenta); if (!d || !src || F.esDeuda(src) || t.nota === 'Pago ' + d.nombre || t.nota === 'Transferencia' || /^Aporte a /.test(t.nota || '')) continue; const m = ctaEnTexto(t.nota || '', t.cuenta); if (m && m.id === d.id) compensaMig(t); } F.S.ajustes.migPagos2 = 1; F.invalidar(); }
 F.procesarRec(); F.guardar();
 const h0 = location.hash.slice(1); if (VIEWS[h0] && h0 !== 'bienvenida') tab = h0;
 render();
